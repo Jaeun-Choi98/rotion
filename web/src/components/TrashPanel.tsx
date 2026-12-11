@@ -11,11 +11,12 @@ import { ConfirmModal } from "./Modal";
 import styles from "./TrashPanel.module.css";
 
 interface TrashPanelProps {
+  workspaceId: string;
   activeId: string | null;
   onNavigate: () => void;
 }
 
-export function TrashPanel({ activeId, onNavigate }: TrashPanelProps) {
+export function TrashPanel({ workspaceId, activeId, onNavigate }: TrashPanelProps) {
   const { version, refresh } = useDocumentsRefresh();
   const { showToast } = useToast();
   const [docs, setDocs] = useState<DocumentMeta[] | null>(null);
@@ -25,7 +26,7 @@ export function TrashPanel({ activeId, onNavigate }: TrashPanelProps) {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    listTrash(ctrl.signal)
+    listTrash(workspaceId, ctrl.signal)
       .then((list) => {
         setDocs(list);
         setError("");
@@ -34,7 +35,7 @@ export function TrashPanel({ activeId, onNavigate }: TrashPanelProps) {
         if (!isAbortError(err)) setError(errorMessage(err));
       });
     return () => ctrl.abort();
-  }, [version]);
+  }, [workspaceId, version]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

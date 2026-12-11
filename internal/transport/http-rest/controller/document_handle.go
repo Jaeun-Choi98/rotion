@@ -13,21 +13,33 @@ import (
 // 본문(BlockNote JSON)을 포함한 요청 바디 최대 크기
 const maxBodyBytes = 6 << 20
 
-// GET /api/documents?parentId=
+// GET /api/documents?workspaceId=&parentId=
 func (c *Controller) HandleListChildren(ctx *gin.Context) {
-	list := c.ApiService.ListChildren(userID(ctx), ctx.Query("parentId"))
+	list, err := c.ApiService.ListChildren(principal(ctx), ctx.Query("workspaceId"), ctx.Query("parentId"))
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
 	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToDocumentListResponse(list)))
 }
 
-// GET /api/documents/search?q=
+// GET /api/documents/search?workspaceId=&q=
 func (c *Controller) HandleSearch(ctx *gin.Context) {
-	list := c.ApiService.Search(userID(ctx), ctx.Query("q"))
+	list, err := c.ApiService.Search(principal(ctx), ctx.Query("workspaceId"), ctx.Query("q"))
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
 	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToDocumentListResponse(list)))
 }
 
-// GET /api/documents/trash
+// GET /api/documents/trash?workspaceId=
 func (c *Controller) HandleListTrash(ctx *gin.Context) {
-	list := c.ApiService.ListTrash(userID(ctx))
+	list, err := c.ApiService.ListTrash(principal(ctx), ctx.Query("workspaceId"))
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
 	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToDocumentListResponse(list)))
 }
 
@@ -38,7 +50,7 @@ func (c *Controller) HandleCreateDocument(ctx *gin.Context) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	doc, err := c.ApiService.CreateDocument(userID(ctx), req.Title, req.ParentID)
+	doc, err := c.ApiService.CreateDocument(principal(ctx), req.WorkspaceID, req.Title, req.ParentID)
 	if err != nil {
 		serviceError(ctx, err)
 		return
@@ -48,7 +60,7 @@ func (c *Controller) HandleCreateDocument(ctx *gin.Context) {
 
 // GET /api/documents/:id
 func (c *Controller) HandleGetDocument(ctx *gin.Context) {
-	doc, content, err := c.ApiService.GetDocument(userID(ctx), ctx.Param("id"))
+	doc, content, err := c.ApiService.GetDocument(principal(ctx), ctx.Param("id"))
 	if err != nil {
 		serviceError(ctx, err)
 		return
@@ -67,10 +79,11 @@ func (c *Controller) HandleUpdateDocument(ctx *gin.Context) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	doc, err := c.ApiService.UpdateDocument(userID(ctx), ctx.Param("id"), service.UpdateDocumentInput{
+	doc, err := c.ApiService.UpdateDocument(principal(ctx), ctx.Param("id"), service.UpdateDocumentInput{
 		Title:       req.Title,
 		Content:     req.Content,
 		IsPublished: req.IsPublished,
+		BaseVersion: req.BaseVersion,
 	})
 	if err != nil {
 		serviceError(ctx, err)
@@ -81,7 +94,7 @@ func (c *Controller) HandleUpdateDocument(ctx *gin.Context) {
 
 // POST /api/documents/:id/archive
 func (c *Controller) HandleArchiveDocument(ctx *gin.Context) {
-	if err := c.ApiService.ArchiveDocument(userID(ctx), ctx.Param("id")); err != nil {
+	if err := c.ApiService.ArchiveDocument(principal(ctx), ctx.Param("id")); err != nil {
 		serviceError(ctx, err)
 		return
 	}
@@ -90,7 +103,7 @@ func (c *Controller) HandleArchiveDocument(ctx *gin.Context) {
 
 // POST /api/documents/:id/restore
 func (c *Controller) HandleRestoreDocument(ctx *gin.Context) {
-	if err := c.ApiService.RestoreDocument(userID(ctx), ctx.Param("id")); err != nil {
+	if err := c.ApiService.RestoreDocument(principal(ctx), ctx.Param("id")); err != nil {
 		serviceError(ctx, err)
 		return
 	}
@@ -99,7 +112,7 @@ func (c *Controller) HandleRestoreDocument(ctx *gin.Context) {
 
 // DELETE /api/documents/:id
 func (c *Controller) HandleRemoveDocument(ctx *gin.Context) {
-	if err := c.ApiService.RemoveDocument(userID(ctx), ctx.Param("id")); err != nil {
+	if err := c.ApiService.RemoveDocument(principal(ctx), ctx.Param("id")); err != nil {
 		serviceError(ctx, err)
 		return
 	}

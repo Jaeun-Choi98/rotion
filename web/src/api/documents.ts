@@ -1,50 +1,54 @@
 import type { DocumentDetail, DocumentMeta } from "../types/document";
 import { request } from "./client";
 
-export function listChildren(parentId: string, signal?: AbortSignal) {
-  return request<DocumentMeta[]>(`/api/documents?parentId=${encodeURIComponent(parentId)}`, { signal });
+const q = encodeURIComponent;
+
+export function listChildren(workspaceId: string, parentId: string, signal?: AbortSignal) {
+  return request<DocumentMeta[]>(`/api/documents?workspaceId=${q(workspaceId)}&parentId=${q(parentId)}`, { signal });
 }
 
-export function searchDocuments(query: string, signal?: AbortSignal) {
-  return request<DocumentMeta[]>(`/api/documents/search?q=${encodeURIComponent(query)}`, { signal });
+export function searchDocuments(workspaceId: string, query: string, signal?: AbortSignal) {
+  return request<DocumentMeta[]>(`/api/documents/search?workspaceId=${q(workspaceId)}&q=${q(query)}`, { signal });
 }
 
-export function listTrash(signal?: AbortSignal) {
-  return request<DocumentMeta[]>("/api/documents/trash", { signal });
+export function listTrash(workspaceId: string, signal?: AbortSignal) {
+  return request<DocumentMeta[]>(`/api/documents/trash?workspaceId=${q(workspaceId)}`, { signal });
 }
 
-export function createDocument(parentId = "", title = "") {
-  return request<DocumentMeta>("/api/documents", { method: "POST", body: { title, parentId } });
+export function createDocument(workspaceId: string, parentId = "", title = "") {
+  return request<DocumentMeta>("/api/documents", { method: "POST", body: { workspaceId, title, parentId } });
 }
 
 export function getDocument(id: string, signal?: AbortSignal) {
-  return request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}`, { signal });
+  return request<DocumentDetail>(`/api/documents/${q(id)}`, { signal });
 }
 
 export interface UpdateDocumentBody {
   title?: string;
   content?: string;
   isPublished?: boolean;
+  /** 제목/본문 수정 시 기준 버전. 생략하면 충돌 검사 없이 덮어쓴다. */
+  baseVersion?: number;
 }
 
 export function updateDocument(id: string, body: UpdateDocumentBody) {
-  return request<DocumentMeta>(`/api/documents/${encodeURIComponent(id)}`, { method: "PATCH", body });
+  return request<DocumentMeta>(`/api/documents/${q(id)}`, { method: "PATCH", body });
 }
 
 export function archiveDocument(id: string) {
-  return request<null>(`/api/documents/${encodeURIComponent(id)}/archive`, { method: "POST" });
+  return request<null>(`/api/documents/${q(id)}/archive`, { method: "POST" });
 }
 
 export function restoreDocument(id: string) {
-  return request<null>(`/api/documents/${encodeURIComponent(id)}/restore`, { method: "POST" });
+  return request<null>(`/api/documents/${q(id)}/restore`, { method: "POST" });
 }
 
 export function removeDocument(id: string) {
-  return request<null>(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return request<null>(`/api/documents/${q(id)}`, { method: "DELETE" });
 }
 
 export function getPublishedDocument(id: string, signal?: AbortSignal) {
-  return request<DocumentDetail>(`/api/public/documents/${encodeURIComponent(id)}`, {
+  return request<DocumentDetail>(`/api/public/documents/${q(id)}`, {
     signal,
     skipAuthRedirect: true,
   });

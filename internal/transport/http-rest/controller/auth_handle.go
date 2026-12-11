@@ -2,7 +2,7 @@ package controller
 
 import (
 	"net/http"
-	"rotion/internal/db/entity"
+	"rotion/internal/service"
 	"rotion/internal/transport/http-rest/http-utils/httperr"
 	"rotion/internal/transport/http-rest/http-utils/jwt"
 	"rotion/internal/transport/http-rest/middleware"
@@ -19,12 +19,12 @@ func (c *Controller) HandleSignup(ctx *gin.Context) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	user, err := c.ApiService.Signup(req.Username, req.Name, req.Password)
+	p, err := c.ApiService.Signup(req.Username, req.Name, req.Password)
 	if err != nil {
 		serviceError(ctx, err)
 		return
 	}
-	c.issueToken(ctx, user)
+	c.issueToken(ctx, p)
 }
 
 func (c *Controller) HandleLogin(ctx *gin.Context) {
@@ -33,12 +33,12 @@ func (c *Controller) HandleLogin(ctx *gin.Context) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	user, err := c.ApiService.Login(req.Username, req.Password)
+	p, err := c.ApiService.Login(req.Username, req.Password)
 	if err != nil {
 		serviceError(ctx, err)
 		return
 	}
-	c.issueToken(ctx, user)
+	c.issueToken(ctx, p)
 }
 
 func (c *Controller) HandleLogout(ctx *gin.Context) {
@@ -59,23 +59,27 @@ func (c *Controller) HandleMe(ctx *gin.Context) {
 		ctx.JSON(http.StatusOK, response.SUCCESS)
 		return
 	}
-	user, err := c.ApiService.GetUser(claims.UserID)
+	if !c.validateSession(claims) {
+		ctx.JSON(http.StatusOK, response.SUCCESS)
+		return
+	}
+	p, err := c.ApiService.GetPrincipal(claims.UserID, claims.IsAdmin)
 	if err != nil {
 		ctx.JSON(http.StatusOK, response.SUCCESS)
 		return
 	}
-	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToUserResponse(user)))
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToPrincipalResponse(p)))
 }
 
-func (c *Controller) issueToken(ctx *gin.Context, user *entity.User) {
+func (c *Controller) issueToken(ctx *gin.Context, p service.Principal) {
 	expire := time.Duration(c.Config.JwtExpireMinutes) * time.Minute
-	token, err := jwt.NewJwtHS256(user.ID, c.Config.JwtSecret, expire)
+	token, err := jwt.NewJwtHS256(p.ID, p.IsAdmin, p.SessionVersion, c.Config.JwtSecret, expire)
 	if err != nil {
 		ctx.Error(httperr.INNER_ERROR.Add(err, response.FAIL))
 		return
 	}
 	c.setCookie(ctx, token, int(expire.Seconds()))
-	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToUserResponse(user)))
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToPrincipalResponse(p)))
 }
 
 func (c *Controller) setCookie(ctx *gin.Context, value string, maxAge int) {

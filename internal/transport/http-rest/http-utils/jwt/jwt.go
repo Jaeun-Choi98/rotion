@@ -8,13 +8,18 @@ import (
 )
 
 type CustomClaims struct {
-	UserID string `json:"uid"`
+	UserID  string `json:"uid"`
+	IsAdmin bool   `json:"adm,omitempty"`
+	// 사용자 세션 버전 (비밀번호 초기화 시 서버 값이 증가해 기존 토큰이 무효가 됨)
+	SessionVersion int `json:"sv,omitempty"`
 	jwt.RegisteredClaims
 }
 
-func NewJwtHS256(userID string, secret string, expire time.Duration) (string, error) {
+func NewJwtHS256(userID string, isAdmin bool, sessionVersion int, secret string, expire time.Duration) (string, error) {
 	newClaims := CustomClaims{
-		UserID: userID,
+		UserID:         userID,
+		IsAdmin:        isAdmin,
+		SessionVersion: sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(expire)),

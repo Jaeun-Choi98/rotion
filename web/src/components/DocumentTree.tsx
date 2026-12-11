@@ -11,20 +11,21 @@ import { MenuItem, Popover } from "./Popover";
 import styles from "./Sidebar.module.css";
 
 interface DocumentListProps {
+  workspaceId: string;
   parentId: string;
   level: number;
   activeId: string | null;
 }
 
 /** parentId 의 자식 문서 목록. 펼칠 때 하위 목록을 따로 불러온다. */
-export function DocumentList({ parentId, level, activeId }: DocumentListProps) {
+export function DocumentList({ workspaceId, parentId, level, activeId }: DocumentListProps) {
   const { version } = useDocumentsRefresh();
   const [docs, setDocs] = useState<DocumentMeta[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const ctrl = new AbortController();
-    listChildren(parentId, ctrl.signal)
+    listChildren(workspaceId, parentId, ctrl.signal)
       .then((list) => {
         setDocs(list);
         setError("");
@@ -33,7 +34,7 @@ export function DocumentList({ parentId, level, activeId }: DocumentListProps) {
         if (!isAbortError(err)) setError(errorMessage(err));
       });
     return () => ctrl.abort();
-  }, [parentId, version]);
+  }, [workspaceId, parentId, version]);
 
   const indent = { paddingLeft: `${level * 12 + 12}px` };
 
@@ -86,7 +87,7 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
     if (busy) return;
     setBusy(true);
     try {
-      const created = await createDocument(doc.id);
+      const created = await createDocument(doc.workspaceId, doc.id);
       setExpanded(true);
       refresh();
       navigate(`/documents/${created.id}`);
@@ -179,7 +180,9 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
           </button>
         </div>
       </div>
-      {expanded && <DocumentList parentId={doc.id} level={level + 1} activeId={activeId} />}
+      {expanded && (
+        <DocumentList workspaceId={doc.workspaceId} parentId={doc.id} level={level + 1} activeId={activeId} />
+      )}
     </div>
   );
 }

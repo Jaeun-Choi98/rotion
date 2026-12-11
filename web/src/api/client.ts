@@ -9,19 +9,25 @@ export const RESULT = {
   FAIL: 1,
   INVALID_DATA: 5,
   INVALID_TOKEN: 6,
+  FORBIDDEN: 7,
   NOT_FOUND: 10,
   ARCHIVED_DOCUMENT: 11,
+  VERSION_CONFLICT: 12,
   INVALID_LOGIN: 100,
   DUPLICATE_USER: 102,
+  DUPLICATE_TEAM: 103,
 } as const;
 
 const MESSAGES: Record<number, string> = {
   [RESULT.INVALID_DATA]: "입력값이 올바르지 않습니다.",
   [RESULT.INVALID_TOKEN]: "로그인이 필요합니다.",
-  [RESULT.NOT_FOUND]: "문서를 찾을 수 없습니다.",
+  [RESULT.FORBIDDEN]: "권한이 없습니다.",
+  [RESULT.NOT_FOUND]: "대상을 찾을 수 없습니다.",
   [RESULT.ARCHIVED_DOCUMENT]: "휴지통에 있는 문서는 수정할 수 없습니다.",
+  [RESULT.VERSION_CONFLICT]: "다른 사용자가 먼저 수정했습니다.",
   [RESULT.INVALID_LOGIN]: "아이디 또는 비밀번호가 올바르지 않습니다.",
   [RESULT.DUPLICATE_USER]: "이미 사용 중인 아이디입니다.",
+  [RESULT.DUPLICATE_TEAM]: "이미 사용 중인 팀 이름입니다.",
 };
 
 export class ApiError extends Error {
@@ -43,7 +49,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
   /** true 면 401 이어도 로그인 화면으로 이동하지 않는다 (로그인/세션 확인/공개 문서 요청) */

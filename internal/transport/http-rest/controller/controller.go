@@ -5,6 +5,7 @@ import (
 	"rotion/internal/config"
 	"rotion/internal/service"
 	"rotion/internal/transport/http-rest/http-utils/httperr"
+	"rotion/internal/transport/http-rest/http-utils/jwt"
 	"rotion/internal/transport/http-rest/middleware"
 	"rotion/internal/transport/http-rest/response"
 
@@ -36,6 +37,7 @@ func (c *Controller) RoutePath() {
 	c.Router.Use(middleware.NewCORSMiddleware(c.Config.Cors, true))
 
 	api := c.Router.Group(apiPrefix)
+	authRequired := middleware.JWTMiddleware(c.Config.JwtSecret, c.validateSession)
 
 	auth := api.Group("/auth")
 	auth.POST("/signup", c.HandleSignup)
@@ -43,8 +45,10 @@ func (c *Controller) RoutePath() {
 	auth.POST("/logout", c.HandleLogout)
 	auth.GET("/me", c.HandleMe)
 
+	api.GET("/workspaces", authRequired, c.HandleListWorkspaces)
+
 	docs := api.Group("/documents")
-	docs.Use(middleware.JWTMiddleware(c.Config.JwtSecret))
+	docs.Use(authRequired)
 	docs.GET("", c.HandleListChildren)
 	docs.GET("/search", c.HandleSearch)
 	docs.GET("/trash", c.HandleListTrash)
@@ -54,6 +58,17 @@ func (c *Controller) RoutePath() {
 	docs.POST("/:id/archive", c.HandleArchiveDocument)
 	docs.POST("/:id/restore", c.HandleRestoreDocument)
 	docs.DELETE("/:id", c.HandleRemoveDocument)
+
+	// 관리자 전용
+	admin := api.Group("/admin")
+	admin.Use(authRequired, middleware.AdminOnly())
+	admin.GET("/users", c.HandleListUsers)
+	admin.DELETE("/users/:id", c.HandleDeleteUser)
+	admin.PUT("/users/:id/password", c.HandleResetPassword)
+	admin.GET("/teams", c.HandleListTeams)
+	admin.POST("/teams", c.HandleCreateTeam)
+	admin.PATCH("/teams/:id", c.HandleUpdateTeam)
+	admin.DELETE("/teams/:id", c.HandleDeleteTeam)
 
 	// 공개 게시 문서 (인증 없음)
 	api.GET("/public/documents/:id", c.HandleGetPublishedDocument)
@@ -73,10 +88,16 @@ func serviceError(ctx *gin.Context, err error) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 	case errors.Is(err, service.ErrNotFound):
 		ctx.Error(httperr.NOT_FOUND.Add(err, response.NOT_FOUND))
+	case errors.Is(err, service.ErrForbidden):
+		ctx.Error(httperr.FORBIDDEN.Add(err, response.FORBIDDEN))
 	case errors.Is(err, service.ErrArchivedDocument):
 		ctx.Error(httperr.CONFLICT.Add(err, response.ARCHIVED_DOCUMENT))
+	case errors.Is(err, service.ErrVersionConflict):
+		ctx.Error(httperr.CONFLICT.Add(err, response.VERSION_CONFLICT))
 	case errors.Is(err, service.ErrDuplicateUser):
 		ctx.Error(httperr.CONFLICT.Add(err, response.DUPLICATE_USER))
+	case errors.Is(err, service.ErrDuplicateTeam):
+		ctx.Error(httperr.CONFLICT.Add(err, response.DUPLICATE_TEAM))
 	case errors.Is(err, service.ErrInvalidLogin):
 		ctx.Error(httperr.UNAUTHORIZED.Add(err, response.INVALID_LOGIN))
 	default:
@@ -84,6 +105,14 @@ func serviceError(ctx *gin.Context, err error) {
 	}
 }
 
-func userID(ctx *gin.Context) string {
-	return ctx.GetString(middleware.CtxUserIDKey)
+func (c *Controller) validateSession(claims *jwt.CustomClaims) bool {
+	return c.ApiService.ValidateSession(claims.UserID, claims.IsAdmin, claims.SessionVersion)
+}
+
+// principal 은 JWT 미들웨어가 저장한 요청자 정보를 돌려준다.
+func principal(ctx *gin.Context) service.Principal {
+	return service.Principal{
+		ID:      ctx.GetString(middleware.CtxUserIDKey),
+		IsAdmin: ctx.GetBool(middleware.CtxIsAdminKey),
+	}
 }

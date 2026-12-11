@@ -33,7 +33,10 @@ func NewContainer(config *config.Configuration) error {
 	}
 
 	gin.SetMode(gin.ReleaseMode)
-	apiService := apiservice.NewAPIService(dao, config)
+	apiService, err := apiservice.NewAPIService(dao, config)
+	if err != nil {
+		return err
+	}
 	controller := controller.NewController(gin.New(), apiService, config)
 	rest := rest.NewRESTServer(controller, config)
 

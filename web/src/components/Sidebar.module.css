@@ -160,3 +160,44 @@
 .itemActionsOpen {
   opacity: 1;
 }
+
+/* 워크스페이스 전환 메뉴 */
+.switcherPanel {
+  width: 260px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.menuAccount {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.menuAccount .muted {
+  font-size: var(--text-xs);
+}
+
+.menuLabel {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.menuDivider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
+.menuIconSpacer {
+  display: inline-block;
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.row:disabled {
+  opacity: 0.5;
+}

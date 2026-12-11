@@ -15,6 +15,7 @@ const (
 	NOT_FOUND_CODE    = http.StatusNotFound
 	UNAUTHORIZED_CODE = http.StatusUnauthorized
 	BADREQUEST_CODE   = http.StatusBadRequest
+	FORBIDDEN_CODE    = http.StatusForbidden
 	CONFLICT_CODE     = http.StatusConflict
 	INNER_ERROR_CODE  = http.StatusInternalServerError
 )
@@ -24,6 +25,7 @@ var (
 	NOT_FOUND    = NewHttpError(NOT_FOUND_CODE)
 	UNAUTHORIZED = NewHttpError(UNAUTHORIZED_CODE)
 	BADREQUEST   = NewHttpError(BADREQUEST_CODE)
+	FORBIDDEN    = NewHttpError(FORBIDDEN_CODE)
 	CONFLICT     = NewHttpError(CONFLICT_CODE)
 	INNER_ERROR  = NewHttpError(INNER_ERROR_CODE)
 )

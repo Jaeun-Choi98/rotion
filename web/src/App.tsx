@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { matchPath, navigate, usePathname } from "./hooks/useRoute";
+import { AdminTeamsPage } from "./pages/AdminTeamsPage";
+import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { AuthPage } from "./pages/AuthPage";
 import { DocumentPage } from "./pages/DocumentPage";
 import { HomePage } from "./pages/HomePage";
@@ -14,7 +16,7 @@ function Redirect({ to }: { to: string }) {
 
 export function App() {
   const pathname = usePathname();
-  const { status, retry } = useAuth();
+  const { status, user, retry } = useAuth();
 
   // 공개 문서는 로그인 여부와 관계없이 보여준다
   const preview = matchPath("/preview/:id", pathname);
@@ -44,13 +46,19 @@ export function App() {
   if (pathname === "/") return <Redirect to={authed ? "/documents" : "/login"} />;
 
   const docMatch = matchPath("/documents/:id", pathname);
-  if (pathname === "/documents" || docMatch) {
+  const isAdminTeams = pathname === "/admin/teams";
+  const isAdminUsers = pathname === "/admin/users";
+  if (pathname === "/documents" || docMatch || isAdminTeams || isAdminUsers) {
     if (!authed) return <Redirect to="/login" />;
+    if ((isAdminTeams || isAdminUsers) && user?.role !== "admin") return <Redirect to="/documents" />;
     return (
       <MainLayout activeId={docMatch?.id ?? null}>
-        {(layout) =>
-          docMatch ? <DocumentPage docId={docMatch.id} {...layout} /> : <HomePage {...layout} />
-        }
+        {(layout) => {
+          if (docMatch) return <DocumentPage docId={docMatch.id} {...layout} />;
+          if (isAdminTeams) return <AdminTeamsPage {...layout} />;
+          if (isAdminUsers) return <AdminUsersPage {...layout} />;
+          return <HomePage {...layout} />;
+        }}
       </MainLayout>
     );
   }

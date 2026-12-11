@@ -1,0 +1,143 @@
+.page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-8);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.createForm {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.createForm .input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: var(--text-sm);
+}
+
+.teamList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.teamButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.teamButton:hover {
+  background: var(--color-hover);
+}
+
+.teamSelected {
+  background: var(--color-active);
+  font-weight: 500;
+}
+
+.teamSelected:hover {
+  background: var(--color-active);
+}
+
+.count {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.membersHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.memberFilter {
+  width: 200px;
+  height: 30px;
+  font-size: var(--text-sm);
+}
+
+.memberList {
+  max-height: 360px;
+  margin: 0;
+  padding: var(--space-1) 0;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.member:hover {
+  background: var(--color-hover);
+}
+
+.memberName {
+  flex: 1;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.message {
+  padding: var(--space-4) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.error {
+  color: var(--color-danger);
+}

@@ -18,11 +18,14 @@ import (
  * 파일 기반 저장소.
  *
  *  DATA_DIR/users.json            사용자 목록
+ *  DATA_DIR/teams.json            팀 목록
  *  DATA_DIR/documents.json        문서 메타데이터 목록
  *  DATA_DIR/contents/{id}.json    문서 본문(BlockNote JSON 문자열)
  *
  * 기동 시 메타데이터를 메모리에 올리고, 변경될 때마다 임시 파일에 쓴 뒤 rename 으로 교체한다.
  * 쓰기는 한 프로세스에서만 한다는 전제다 (여러 서버 인스턴스가 같은 DATA_DIR 을 공유하면 안 됨).
+ *
+ * 테이블마다 락이 따로 있다. 교착을 막기 위해 Read/Write 콜백 안에서 다른 테이블의 Read/Write 를 호출하지 않는다.
  */
 
 var ErrNotFound = errors.New("not found")
@@ -30,11 +33,13 @@ var ErrNotFound = errors.New("not found")
 var idPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
 type DBHandlerInterface interface {
-	// 사용자. fn 안에서 map 을 변경하고 true 를 반환하면 파일에 저장된다.
+	// fn 안에서 map 을 변경하고 true 를 반환하면 파일에 저장된다.
 	ReadUsers(fn func(users map[string]*entity.User))
 	WriteUsers(fn func(users map[string]*entity.User) (bool, error)) error
 
-	// 문서 메타데이터. 규칙은 사용자와 같다.
+	ReadTeams(fn func(teams map[string]*entity.Team))
+	WriteTeams(fn func(teams map[string]*entity.Team) (bool, error)) error
+
 	ReadDocuments(fn func(docs map[string]*entity.Document))
 	WriteDocuments(fn func(docs map[string]*entity.Document) (bool, error)) error
 
@@ -46,50 +51,82 @@ type DBHandlerInterface interface {
 	Close() error
 }
 
+// table 은 id 를 키로 하는 JSON 배열 파일 하나를 메모리에 들고 있는다.
+type table[T any] struct {
+	path string
+	idOf func(*T) string
+	mu   sync.RWMutex
+	rows map[string]*T
+}
+
+func newTable[T any](path string, idOf func(*T) string) (*table[T], error) {
+	t := &table[T]{path: path, idOf: idOf, rows: map[string]*T{}}
+	var list []*T
+	if err := readJSON(path, &list); err != nil {
+		return nil, err
+	}
+	for _, row := range list {
+		t.rows[idOf(row)] = row
+	}
+	return t, nil
+}
+
+func (t *table[T]) read(fn func(map[string]*T)) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	fn(t.rows)
+}
+
+func (t *table[T]) write(fn func(map[string]*T) (bool, error)) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	changed, err := fn(t.rows)
+	if err != nil || !changed {
+		return err
+	}
+	list := make([]*T, 0, len(t.rows))
+	for _, row := range t.rows {
+		list = append(list, row)
+	}
+	if err := writeJSON(t.path, list); err != nil {
+		logger.Errorf("[DB] failed to write %s: %v", t.path, err)
+		return err
+	}
+	return nil
+}
+
 type FileHandler struct {
-	dir string
-
-	userMu sync.RWMutex
-	users  map[string]*entity.User
-
-	docMu sync.RWMutex
-	docs  map[string]*entity.Document
+	dir   string
+	users *table[entity.User]
+	teams *table[entity.Team]
+	docs  *table[entity.Document]
 
 	contentMu sync.Mutex
 }
 
 func NewDBHandler(dataDir string) (DBHandlerInterface, error) {
-	h := &FileHandler{
-		dir:   dataDir,
-		users: map[string]*entity.User{},
-		docs:  map[string]*entity.Document{},
-	}
+	h := &FileHandler{dir: dataDir}
 	if err := os.MkdirAll(h.contentDir(), 0o755); err != nil {
 		return nil, fmt.Errorf("[DB] failed to create data dir: %w", err)
 	}
 
-	var users []*entity.User
-	if err := readJSON(h.usersPath(), &users); err != nil {
+	var err error
+	if h.users, err = newTable(filepath.Join(dataDir, "users.json"), func(u *entity.User) string { return u.ID }); err != nil {
 		return nil, err
 	}
-	for _, u := range users {
-		h.users[u.ID] = u
-	}
-
-	var docs []*entity.Document
-	if err := readJSON(h.docsPath(), &docs); err != nil {
+	if h.teams, err = newTable(filepath.Join(dataDir, "teams.json"), func(t *entity.Team) string { return t.ID }); err != nil {
 		return nil, err
 	}
-	for _, d := range docs {
-		h.docs[d.ID] = d
+	if h.docs, err = newTable(filepath.Join(dataDir, "documents.json"), func(d *entity.Document) string { return d.ID }); err != nil {
+		return nil, err
 	}
 
-	logger.Infof("[DB] file storage loaded (dir: %s, users: %d, documents: %d)", dataDir, len(h.users), len(h.docs))
+	logger.Infof("[DB] file storage loaded (dir: %s, users: %d, teams: %d, documents: %d)",
+		dataDir, len(h.users.rows), len(h.teams.rows), len(h.docs.rows))
 	return h, nil
 }
 
-func (h *FileHandler) usersPath() string  { return filepath.Join(h.dir, "users.json") }
-func (h *FileHandler) docsPath() string   { return filepath.Join(h.dir, "documents.json") }
 func (h *FileHandler) contentDir() string { return filepath.Join(h.dir, "contents") }
 
 func (h *FileHandler) contentPath(docID string) (string, error) {
@@ -100,46 +137,19 @@ func (h *FileHandler) contentPath(docID string) (string, error) {
 	return filepath.Join(h.contentDir(), docID+".json"), nil
 }
 
-func (h *FileHandler) ReadUsers(fn func(users map[string]*entity.User)) {
-	h.userMu.RLock()
-	defer h.userMu.RUnlock()
-	fn(h.users)
+func (h *FileHandler) ReadUsers(fn func(map[string]*entity.User)) { h.users.read(fn) }
+func (h *FileHandler) WriteUsers(fn func(map[string]*entity.User) (bool, error)) error {
+	return h.users.write(fn)
 }
 
-func (h *FileHandler) WriteUsers(fn func(users map[string]*entity.User) (bool, error)) error {
-	h.userMu.Lock()
-	defer h.userMu.Unlock()
-
-	changed, err := fn(h.users)
-	if err != nil || !changed {
-		return err
-	}
-	list := make([]*entity.User, 0, len(h.users))
-	for _, u := range h.users {
-		list = append(list, u)
-	}
-	return writeJSON(h.usersPath(), list)
+func (h *FileHandler) ReadTeams(fn func(map[string]*entity.Team)) { h.teams.read(fn) }
+func (h *FileHandler) WriteTeams(fn func(map[string]*entity.Team) (bool, error)) error {
+	return h.teams.write(fn)
 }
 
-func (h *FileHandler) ReadDocuments(fn func(docs map[string]*entity.Document)) {
-	h.docMu.RLock()
-	defer h.docMu.RUnlock()
-	fn(h.docs)
-}
-
-func (h *FileHandler) WriteDocuments(fn func(docs map[string]*entity.Document) (bool, error)) error {
-	h.docMu.Lock()
-	defer h.docMu.Unlock()
-
-	changed, err := fn(h.docs)
-	if err != nil || !changed {
-		return err
-	}
-	list := make([]*entity.Document, 0, len(h.docs))
-	for _, d := range h.docs {
-		list = append(list, d)
-	}
-	return writeJSON(h.docsPath(), list)
+func (h *FileHandler) ReadDocuments(fn func(map[string]*entity.Document)) { h.docs.read(fn) }
+func (h *FileHandler) WriteDocuments(fn func(map[string]*entity.Document) (bool, error)) error {
+	return h.docs.write(fn)
 }
 
 func (h *FileHandler) GetContent(docID string) (string, error) {

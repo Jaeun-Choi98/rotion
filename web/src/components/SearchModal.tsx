@@ -9,10 +9,11 @@ import { Modal } from "./Modal";
 import styles from "./SearchModal.module.css";
 
 interface SearchModalProps {
+  workspaceId: string;
   onClose: () => void;
 }
 
-export function SearchModal({ onClose }: SearchModalProps) {
+export function SearchModal({ workspaceId, onClose }: SearchModalProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<DocumentMeta[] | null>(null);
   const [error, setError] = useState("");
@@ -21,7 +22,7 @@ export function SearchModal({ onClose }: SearchModalProps) {
   useEffect(() => {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
-      searchDocuments(query, ctrl.signal)
+      searchDocuments(workspaceId, query, ctrl.signal)
         .then((list) => {
           setResults(list);
           setError("");
@@ -35,7 +36,7 @@ export function SearchModal({ onClose }: SearchModalProps) {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query]);
+  }, [workspaceId, query]);
 
   const open = (doc: DocumentMeta) => {
     navigate(`/documents/${doc.id}`);

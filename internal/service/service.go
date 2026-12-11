@@ -8,34 +8,75 @@ import (
 var (
 	ErrInvalidInput     = errors.New("invalid input")
 	ErrNotFound         = errors.New("not found")
+	ErrForbidden        = errors.New("forbidden")
 	ErrDuplicateUser    = errors.New("username already exists")
+	ErrDuplicateTeam    = errors.New("team name already exists")
 	ErrInvalidLogin     = errors.New("invalid username or password")
 	ErrArchivedDocument = errors.New("document is archived")
+	ErrVersionConflict  = errors.New("document was modified by another user")
 )
+
+// Principal 은 요청한 사용자. 토큰에서 만든 경우 ID/IsAdmin 만 채워져 있다.
+type Principal struct {
+	ID       string
+	Username string
+	Name     string
+	IsAdmin  bool
+	// 일반 사용자의 현재 세션 버전 (토큰 발급용)
+	SessionVersion int
+}
+
+const (
+	WorkspacePersonal = "personal"
+	WorkspaceTeam     = "team"
+)
+
+// Workspace 는 문서 묶음 단위. 개인(사용자당 1개) 또는 팀.
+type Workspace struct {
+	ID   string
+	Type string
+	Name string
+}
 
 type UpdateDocumentInput struct {
 	Title       *string
 	Content     *string
 	IsPublished *bool
+	// 제목/본문 수정 시 클라이언트가 알고 있는 버전. 서버 버전과 다르면 ErrVersionConflict. nil 이면 검사하지 않는다(덮어쓰기).
+	BaseVersion *int64
 }
 
 type APIServcieInterface interface {
 	// 인증
-	Signup(username, name, password string) (*entity.User, error)
-	Login(username, password string) (*entity.User, error)
-	GetUser(userID string) (*entity.User, error)
+	Signup(username, name, password string) (Principal, error)
+	Login(username, password string) (Principal, error)
+	GetPrincipal(id string, isAdmin bool) (Principal, error)
+	// ValidateSession 은 토큰의 사용자가 아직 존재하고 세션 버전이 유효한지 확인한다 (삭제/비밀번호 초기화 시 즉시 로그아웃).
+	ValidateSession(id string, isAdmin bool, sessionVersion int) bool
+
+	// 워크스페이스
+	ListWorkspaces(p Principal) []Workspace
 
 	// 문서
-	ListChildren(userID, parentID string) []entity.Document
-	Search(userID, query string) []entity.Document
-	ListTrash(userID string) []entity.Document
-	CreateDocument(userID, title, parentID string) (entity.Document, error)
-	GetDocument(userID, docID string) (entity.Document, string, error)
-	UpdateDocument(userID, docID string, in UpdateDocumentInput) (entity.Document, error)
-	ArchiveDocument(userID, docID string) error
-	RestoreDocument(userID, docID string) error
-	RemoveDocument(userID, docID string) error
+	ListChildren(p Principal, workspaceID, parentID string) ([]entity.Document, error)
+	Search(p Principal, workspaceID, query string) ([]entity.Document, error)
+	ListTrash(p Principal, workspaceID string) ([]entity.Document, error)
+	CreateDocument(p Principal, workspaceID, title, parentID string) (entity.Document, error)
+	GetDocument(p Principal, docID string) (entity.Document, string, error)
+	UpdateDocument(p Principal, docID string, in UpdateDocumentInput) (entity.Document, error)
+	ArchiveDocument(p Principal, docID string) error
+	RestoreDocument(p Principal, docID string) error
+	RemoveDocument(p Principal, docID string) error
 	GetPublishedDocument(docID string) (entity.Document, string, error)
+
+	// 관리자
+	ListUsers(p Principal) ([]entity.User, error)
+	DeleteUser(p Principal, userID string) error
+	ResetPassword(p Principal, userID, newPassword string) error
+	ListTeams(p Principal) ([]entity.Team, error)
+	CreateTeam(p Principal, name string, memberIDs []string) (entity.Team, error)
+	UpdateTeam(p Principal, teamID string, name *string, memberIDs *[]string) (entity.Team, error)
+	DeleteTeam(p Principal, teamID string) error
 
 	Close() error
 }

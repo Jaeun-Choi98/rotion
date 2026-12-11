@@ -10,6 +10,14 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
 - Search (Ctrl/⌘ + K)
 - Trash: move to trash (includes subpages) / restore / delete permanently
 - Publish: read-only public link with no login required (`/preview/:id`)
+- Workspaces: each user has a personal workspace; teams share a team workspace
+- Admin: one account compiled into the binary; can view/edit/delete pages in every workspace and manage teams
+- Concurrent edit detection: if someone else saved first, autosave stops and you choose "load latest" or "overwrite with mine"
+- Markdown import/export (in the browser, no server changes):
+  - Import: sidebar → 가져오기. Select one or more `.md` files (max 2MB each); each becomes a new page in the current workspace. A leading `# heading` becomes the page title, otherwise the file name.
+  - Export: page menu (`···`) → Markdown으로 내보내기. Downloads the current page (not subpages) as `<title>.md`.
+  - Conversion uses BlockNote's built-in converter and is lossy: text color/background, alignment and toggles are dropped on export; footnotes, math and raw HTML are dropped on import.
+- Mermaid diagrams: insert with `/mermaid`, click a diagram to edit its code with a live preview. ```` ```mermaid ```` fenced blocks map to diagram blocks on import/export. Mermaid is bundled locally and lazy-loaded only when a diagram is shown (`securityLevel: strict`).
 
 ## Running
 
@@ -25,6 +33,27 @@ cd cmd/server && go run .
 # → http://localhost:8080
 ```
 
+## Admin account
+
+The admin is not stored in any data file. The username and PBKDF2 password hash are compiled into the binary
+(`internal/config/admin.go`). If `AdminPasswordHash` is empty, admin login is disabled.
+
+```bash
+# 1. Generate the hash
+go run ./cmd/hashpw            # or: printf '%s' 'password' | go run ./cmd/hashpw
+
+# 2a. Inject at build time (keeps the value out of source; single quotes required because of `$`)
+go build -ldflags "-X 'rotion/internal/config.AdminPasswordHash=<hash>'" -o rotion ./cmd/server
+
+# 2b. Or hardcode it in internal/config/admin.go: AdminPasswordHash = "<hash>"
+```
+
+- Username defaults to `admin` (override with `-X 'rotion/internal/config.AdminUsername=...'`). Regular users can't sign up with it.
+- Changing the admin password requires a rebuild. Admin sessions issued before the change stay valid until the JWT expires.
+- Team management: workspace menu (top of sidebar) → 팀 관리. Deleting a team permanently deletes all pages in its workspace.
+- User management: workspace menu → 사용자 관리. Deleting a user or resetting their password logs them out immediately
+  (each user has a `sessionVersion`; tokens carrying an old version or a deleted user's id are rejected).
+
 Development: run `go run .` and `cd web && npm run dev` at the same time. Vite (5173) proxies `/api` to 8080.
 
 ## Data storage
@@ -33,22 +62,30 @@ Development: run `go run .` and `cd web && npm run dev` at the same time. Vite (
 
 ```
 data/users.json            users (passwords stored as PBKDF2-SHA256 hashes)
-data/documents.json        document metadata
+data/teams.json            teams (name, member ids)
+data/documents.json        document metadata (workspaceId, version, ...)
 data/contents/{id}.json    document body (BlockNote JSON)
 ```
 
 Files are written to a temp file and then renamed, so a crash mid-write won't corrupt existing data. Only one server process may use a given `DATA_DIR`.
+Documents created before workspaces existed are moved to their owner's personal workspace on startup.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | /api/auth/signup, /api/auth/login, /api/auth/logout | Auth |
-| GET | /api/auth/me | Current user (`data: null` when not logged in) |
-| GET | /api/documents?parentId= | Child pages |
-| GET | /api/documents/search?q= | Search titles |
-| GET | /api/documents/trash | Trash |
-| POST | /api/documents | Create |
-| GET / PATCH / DELETE | /api/documents/:id | Get / update (title, content, isPublished) / delete permanently (trashed pages only) |
+| GET | /api/auth/me | Current user incl. `role` (`data: null` when not logged in) |
+| GET | /api/workspaces | Workspaces the caller can use |
+| GET | /api/documents?workspaceId=&parentId= | Child pages |
+| GET | /api/documents/search?workspaceId=&q= | Search titles |
+| GET | /api/documents/trash?workspaceId= | Trash |
+| POST | /api/documents | Create (`workspaceId` required) |
+| GET / PATCH / DELETE | /api/documents/:id | Get / update (title, content, isPublished, `baseVersion` → 409 on conflict) / delete permanently (trashed pages only) |
 | POST | /api/documents/:id/archive, /restore | Move to trash / restore |
 | GET | /api/public/documents/:id | Published page (no auth) |
+| GET | /api/admin/users | All users (admin) |
+| DELETE | /api/admin/users/:id | Delete user: personal pages deleted, removed from teams, team pages kept (admin) |
+| PUT | /api/admin/users/:id/password | Reset password `{password}`; ends the user's existing sessions (admin) |
+| GET / POST | /api/admin/teams | List / create teams (admin) |
+| PATCH / DELETE | /api/admin/teams/:id | Rename, replace members / delete team and its pages (admin) |

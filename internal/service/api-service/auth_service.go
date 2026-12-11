@@ -1,16 +1,11 @@
 package service
 
 import (
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"fmt"
 	"regexp"
+	"rotion/internal/config"
 	"rotion/internal/db/entity"
+	"rotion/internal/infra/password"
 	"rotion/internal/service"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,26 +13,39 @@ import (
 	"github.com/google/uuid"
 )
 
-// 비밀번호 해시는 표준 라이브러리(crypto/pbkdf2, Go 1.24+)만 사용한다.
-const (
-	pbkdf2Iter    = 210000
-	pbkdf2KeyLen  = 32
-	pbkdf2SaltLen = 16
-)
-
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,32}$`)
 
-func (a *APIService) Signup(username, name, password string) (*entity.User, error) {
+func adminEnabled() bool {
+	return config.AdminPasswordHash != "" && password.IsValidHash(config.AdminPasswordHash)
+}
+
+func isAdminUsername(username string) bool {
+	return strings.EqualFold(username, config.AdminUsername)
+}
+
+func adminPrincipal() service.Principal {
+	return service.Principal{ID: config.AdminID, Username: config.AdminUsername, Name: "관리자", IsAdmin: true}
+}
+
+func userPrincipal(u *entity.User) service.Principal {
+	return service.Principal{ID: u.ID, Username: u.Username, Name: u.Name, SessionVersion: u.SessionVersion}
+}
+
+func (a *APIService) Signup(username, name, pw string) (service.Principal, error) {
 	username = strings.TrimSpace(username)
 	name = strings.TrimSpace(name)
 	if !usernamePattern.MatchString(username) || name == "" || utf8.RuneCountInString(name) > 50 ||
-		len(password) < 8 || len(password) > 128 {
-		return nil, service.ErrInvalidInput
+		!validPassword(pw) {
+		return service.Principal{}, service.ErrInvalidInput
+	}
+	// 관리자 아이디는 일반 가입에 쓸 수 없다
+	if isAdminUsername(username) {
+		return service.Principal{}, service.ErrDuplicateUser
 	}
 
-	hash, err := hashPassword(password)
+	hash, err := password.Hash(pw)
 	if err != nil {
-		return nil, err
+		return service.Principal{}, err
 	}
 
 	user := &entity.User{
@@ -58,14 +66,21 @@ func (a *APIService) Signup(username, name, password string) (*entity.User, erro
 		return true, nil
 	})
 	if err != nil {
-		return nil, err
+		return service.Principal{}, err
 	}
-	copied := *user
-	return &copied, nil
+	return userPrincipal(user), nil
 }
 
-func (a *APIService) Login(username, password string) (*entity.User, error) {
+func (a *APIService) Login(username, pw string) (service.Principal, error) {
 	username = strings.TrimSpace(username)
+
+	if isAdminUsername(username) {
+		if adminEnabled() && password.Verify(config.AdminPasswordHash, pw) {
+			return adminPrincipal(), nil
+		}
+		return service.Principal{}, service.ErrInvalidLogin
+	}
+
 	var found *entity.User
 	a.Dao.ReadUsers(func(users map[string]*entity.User) {
 		for _, u := range users {
@@ -76,61 +91,46 @@ func (a *APIService) Login(username, password string) (*entity.User, error) {
 			}
 		}
 	})
-	if found == nil || !verifyPassword(found.PasswordHash, password) {
-		return nil, service.ErrInvalidLogin
+	if found == nil || !password.Verify(found.PasswordHash, pw) {
+		return service.Principal{}, service.ErrInvalidLogin
 	}
-	return found, nil
+	return userPrincipal(found), nil
 }
 
-func (a *APIService) GetUser(userID string) (*entity.User, error) {
+func validPassword(pw string) bool {
+	return len(pw) >= 8 && len(pw) <= 128
+}
+
+func (a *APIService) ValidateSession(id string, isAdmin bool, sessionVersion int) bool {
+	if isAdmin {
+		return id == config.AdminID && adminEnabled()
+	}
+	valid := false
+	a.Dao.ReadUsers(func(users map[string]*entity.User) {
+		if u, ok := users[id]; ok {
+			valid = u.SessionVersion == sessionVersion
+		}
+	})
+	return valid
+}
+
+// GetPrincipal 은 토큰의 id/권한으로 현재 사용자 정보를 돌려준다.
+func (a *APIService) GetPrincipal(id string, isAdmin bool) (service.Principal, error) {
+	if isAdmin {
+		if id != config.AdminID || !adminEnabled() {
+			return service.Principal{}, service.ErrNotFound
+		}
+		return adminPrincipal(), nil
+	}
 	var found *entity.User
 	a.Dao.ReadUsers(func(users map[string]*entity.User) {
-		if u, ok := users[userID]; ok {
+		if u, ok := users[id]; ok {
 			copied := *u
 			found = &copied
 		}
 	})
 	if found == nil {
-		return nil, service.ErrNotFound
+		return service.Principal{}, service.ErrNotFound
 	}
-	return found, nil
-}
-
-// 저장 형식: pbkdf2-sha256$반복횟수$salt(base64)$hash(base64)
-func hashPassword(password string) (string, error) {
-	salt := make([]byte, pbkdf2SaltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Iter, pbkdf2KeyLen)
-	if err != nil {
-		return "", err
-	}
-	enc := base64.RawStdEncoding
-	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", pbkdf2Iter, enc.EncodeToString(salt), enc.EncodeToString(key)), nil
-}
-
-func verifyPassword(stored, password string) bool {
-	parts := strings.Split(stored, "$")
-	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
-		return false
-	}
-	iter, err := strconv.Atoi(parts[1])
-	if err != nil || iter <= 0 {
-		return false
-	}
-	enc := base64.RawStdEncoding
-	salt, err := enc.DecodeString(parts[2])
-	if err != nil {
-		return false
-	}
-	want, err := enc.DecodeString(parts[3])
-	if err != nil {
-		return false
-	}
-	got, err := pbkdf2.Key(sha256.New, password, salt, iter, len(want))
-	if err != nil {
-		return false
-	}
-	return subtle.ConstantTimeCompare(got, want) == 1
+	return userPrincipal(found), nil
 }

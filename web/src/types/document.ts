@@ -1,20 +1,44 @@
-// 백엔드 response.UserResponse / DocumentResponse / DocumentDetailResponse 와 필드명을 맞춘다.
+// 백엔드 response 패키지(UserResponse, WorkspaceResponse, DocumentResponse, TeamResponse)와 필드명을 맞춘다.
 export interface User {
   id: string;
   username: string;
+  name: string;
+  role: "admin" | "user";
+}
+
+export interface Workspace {
+  id: string; // "user:{userId}" | "team:{teamId}"
+  type: "personal" | "team";
   name: string;
 }
 
 export interface DocumentMeta {
   id: string;
+  workspaceId: string;
   title: string;
   parentId: string; // "" 이면 최상위
   isArchived: boolean;
   isPublished: boolean;
+  version: number; // 제목/본문 수정마다 증가 (충돌 감지)
   createdAt: string;
   updatedAt: string;
 }
 
 export interface DocumentDetail extends DocumentMeta {
   content: string; // BlockNote 블록 배열 JSON 문자열, 비어 있으면 ""
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  memberIds: string[];
+  createdAt: string;
+}
+
+// 관리자 사용자 목록 (response.AdminUserResponse)
+export interface AdminUser {
+  id: string;
+  username: string;
+  name: string;
+  createdAt: string;
 }

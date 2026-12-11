@@ -17,68 +17,82 @@ const (
 	maxContentBytes = 5 << 20 // 5MB
 )
 
-// ListChildren 은 사이드바 트리용으로 parentID 의 직계 자식(보관되지 않은 것)을 생성순으로 돌려준다.
-func (a *APIService) ListChildren(userID, parentID string) []entity.Document {
+/**
+ * 권한 확인 순서: (문서 테이블 읽기 →) canAccess(사용자/팀 테이블 읽기) → 문서 테이블 쓰기.
+ * 테이블 락을 중첩하지 않기 위해 권한 확인은 항상 문서 쓰기 콜백 밖에서 한다.
+ * 접근 권한이 없는 문서는 존재 여부를 숨기기 위해 ErrNotFound 로 응답한다.
+ */
+
+// listInWorkspace 는 워크스페이스 접근 권한을 확인한 뒤 filter 를 만족하는 문서를 돌려준다.
+func (a *APIService) listInWorkspace(p service.Principal, workspaceID string, filter func(*entity.Document) bool) ([]entity.Document, error) {
+	if workspaceID == "" {
+		return nil, service.ErrInvalidInput
+	}
+	if !a.canAccess(p, workspaceID) {
+		return nil, service.ErrNotFound
+	}
 	result := []entity.Document{}
 	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
 		for _, d := range docs {
-			if d.UserID == userID && d.ParentID == parentID && !d.IsArchived {
+			if d.WorkspaceID == workspaceID && filter(d) {
 				result = append(result, *d)
 			}
 		}
 	})
+	return result, nil
+}
+
+// ListChildren 은 사이드바 트리용으로 parentID 의 직계 자식(보관되지 않은 것)을 생성순으로 돌려준다.
+func (a *APIService) ListChildren(p service.Principal, workspaceID, parentID string) ([]entity.Document, error) {
+	result, err := a.listInWorkspace(p, workspaceID, func(d *entity.Document) bool {
+		return d.ParentID == parentID && !d.IsArchived
+	})
 	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt.Before(result[j].CreatedAt) })
-	return result
+	return result, err
 }
 
 // Search 는 보관되지 않은 문서 중 제목에 query 가 포함된 것을 최근 수정순으로 돌려준다. query 가 비면 전체.
-func (a *APIService) Search(userID, query string) []entity.Document {
+func (a *APIService) Search(p service.Principal, workspaceID, query string) ([]entity.Document, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
-	result := []entity.Document{}
-	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
-		for _, d := range docs {
-			if d.UserID == userID && !d.IsArchived && strings.Contains(strings.ToLower(d.Title), query) {
-				result = append(result, *d)
-			}
-		}
+	result, err := a.listInWorkspace(p, workspaceID, func(d *entity.Document) bool {
+		return !d.IsArchived && strings.Contains(strings.ToLower(d.Title), query)
 	})
 	sortByUpdatedDesc(result)
-	return result
+	return result, err
 }
 
-func (a *APIService) ListTrash(userID string) []entity.Document {
-	result := []entity.Document{}
-	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
-		for _, d := range docs {
-			if d.UserID == userID && d.IsArchived {
-				result = append(result, *d)
-			}
-		}
-	})
+func (a *APIService) ListTrash(p service.Principal, workspaceID string) ([]entity.Document, error) {
+	result, err := a.listInWorkspace(p, workspaceID, func(d *entity.Document) bool { return d.IsArchived })
 	sortByUpdatedDesc(result)
-	return result
+	return result, err
 }
 
-func (a *APIService) CreateDocument(userID, title, parentID string) (entity.Document, error) {
+func (a *APIService) CreateDocument(p service.Principal, workspaceID, title, parentID string) (entity.Document, error) {
 	title = normalizeTitle(title)
-	if utf8.RuneCountInString(title) > maxTitleLength {
+	if utf8.RuneCountInString(title) > maxTitleLength || workspaceID == "" {
 		return entity.Document{}, service.ErrInvalidInput
+	}
+	if !a.canAccess(p, workspaceID) {
+		return entity.Document{}, service.ErrNotFound
 	}
 
 	now := time.Now()
 	doc := &entity.Document{
-		ID:        uuid.NewString(),
-		UserID:    userID,
-		Title:     title,
-		ParentID:  parentID,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:          uuid.NewString(),
+		WorkspaceID: workspaceID,
+		CreatedBy:   p.ID,
+		Title:       title,
+		ParentID:    parentID,
+		Version:     1,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 
 	err := a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
 		if parentID != "" {
 			parent, ok := docs[parentID]
-			if !ok || parent.UserID != userID {
+			// 부모는 같은 워크스페이스에 있어야 한다
+			if !ok || parent.WorkspaceID != workspaceID {
 				return false, service.ErrNotFound
 			}
 			if parent.IsArchived {
@@ -94,8 +108,31 @@ func (a *APIService) CreateDocument(userID, title, parentID string) (entity.Docu
 	return *doc, nil
 }
 
-func (a *APIService) GetDocument(userID, docID string) (entity.Document, string, error) {
-	doc, ok := a.findOwned(userID, docID)
+// authorizeDocument 는 문서가 존재하고 접근 권한이 있으면 문서의 워크스페이스 id 를 돌려준다.
+func (a *APIService) authorizeDocument(p service.Principal, docID string) (string, error) {
+	var workspaceID string
+	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
+		if d, ok := docs[docID]; ok {
+			workspaceID = d.WorkspaceID
+		}
+	})
+	if workspaceID == "" || !a.canAccess(p, workspaceID) {
+		return "", service.ErrNotFound
+	}
+	return workspaceID, nil
+}
+
+func (a *APIService) GetDocument(p service.Principal, docID string) (entity.Document, string, error) {
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return entity.Document{}, "", err
+	}
+	var doc entity.Document
+	var ok bool
+	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
+		if d, exists := docs[docID]; exists {
+			doc, ok = *d, true
+		}
+	})
 	if !ok {
 		return entity.Document{}, "", service.ErrNotFound
 	}
@@ -106,7 +143,7 @@ func (a *APIService) GetDocument(userID, docID string) (entity.Document, string,
 	return doc, content, nil
 }
 
-func (a *APIService) UpdateDocument(userID, docID string, in service.UpdateDocumentInput) (entity.Document, error) {
+func (a *APIService) UpdateDocument(p service.Principal, docID string, in service.UpdateDocumentInput) (entity.Document, error) {
 	if in.Title != nil {
 		t := normalizeTitle(*in.Title)
 		if utf8.RuneCountInString(t) > maxTitleLength {
@@ -117,17 +154,25 @@ func (a *APIService) UpdateDocument(userID, docID string, in service.UpdateDocum
 	if in.Content != nil && len(*in.Content) > maxContentBytes {
 		return entity.Document{}, service.ErrInvalidInput
 	}
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return entity.Document{}, err
+	}
 
+	editsBody := in.Title != nil || in.Content != nil
 	var updated entity.Document
 	err := a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
 		d, ok := docs[docID]
-		if !ok || d.UserID != userID {
+		if !ok {
 			return false, service.ErrNotFound
 		}
 		if d.IsArchived {
 			return false, service.ErrArchivedDocument
 		}
-		// 본문은 메타데이터 저장 전에 먼저 써서, 본문 저장 실패 시 updatedAt 이 바뀌지 않게 한다
+		// 다른 사용자가 먼저 제목/본문을 바꿨으면 덮어쓰지 않는다
+		if editsBody && in.BaseVersion != nil && *in.BaseVersion != d.Version {
+			return false, service.ErrVersionConflict
+		}
+		// 본문은 메타데이터 저장 전에 먼저 써서, 본문 저장 실패 시 메타데이터가 바뀌지 않게 한다
 		if in.Content != nil {
 			if err := a.Dao.SaveContent(docID, *in.Content); err != nil {
 				return false, err
@@ -139,6 +184,9 @@ func (a *APIService) UpdateDocument(userID, docID string, in service.UpdateDocum
 		if in.IsPublished != nil {
 			d.IsPublished = *in.IsPublished
 		}
+		if editsBody {
+			d.Version++
+		}
 		d.UpdatedAt = time.Now()
 		updated = *d
 		return true, nil
@@ -147,10 +195,12 @@ func (a *APIService) UpdateDocument(userID, docID string, in service.UpdateDocum
 }
 
 // ArchiveDocument 는 문서와 모든 하위 문서를 휴지통으로 보낸다.
-func (a *APIService) ArchiveDocument(userID, docID string) error {
+func (a *APIService) ArchiveDocument(p service.Principal, docID string) error {
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return err
+	}
 	return a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
-		d, ok := docs[docID]
-		if !ok || d.UserID != userID {
+		if _, ok := docs[docID]; !ok {
 			return false, service.ErrNotFound
 		}
 		now := time.Now()
@@ -163,10 +213,13 @@ func (a *APIService) ArchiveDocument(userID, docID string) error {
 }
 
 // RestoreDocument 는 문서와 하위 문서를 복원한다. 부모가 아직 휴지통에 있으면 최상위로 옮긴다.
-func (a *APIService) RestoreDocument(userID, docID string) error {
+func (a *APIService) RestoreDocument(p service.Principal, docID string) error {
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return err
+	}
 	return a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
 		d, ok := docs[docID]
-		if !ok || d.UserID != userID {
+		if !ok {
 			return false, service.ErrNotFound
 		}
 		if parent, ok := docs[d.ParentID]; d.ParentID != "" && (!ok || parent.IsArchived) {
@@ -182,11 +235,14 @@ func (a *APIService) RestoreDocument(userID, docID string) error {
 }
 
 // RemoveDocument 는 휴지통에 있는 문서와 그 하위 문서를 영구 삭제한다.
-func (a *APIService) RemoveDocument(userID, docID string) error {
+func (a *APIService) RemoveDocument(p service.Principal, docID string) error {
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return err
+	}
 	var removed []string
 	err := a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
 		d, ok := docs[docID]
-		if !ok || d.UserID != userID {
+		if !ok {
 			return false, service.ErrNotFound
 		}
 		if !d.IsArchived {
@@ -201,11 +257,7 @@ func (a *APIService) RemoveDocument(userID, docID string) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range removed {
-		if err := a.Dao.DeleteContent(id); err != nil {
-			logger.Warnf("[Service] failed to delete content file (id: %s): %v", id, err)
-		}
-	}
+	a.deleteContents(removed)
 	return nil
 }
 
@@ -228,15 +280,12 @@ func (a *APIService) GetPublishedDocument(docID string) (entity.Document, string
 	return doc, content, nil
 }
 
-func (a *APIService) findOwned(userID, docID string) (entity.Document, bool) {
-	var doc entity.Document
-	var ok bool
-	a.Dao.ReadDocuments(func(docs map[string]*entity.Document) {
-		if d, exists := docs[docID]; exists && d.UserID == userID {
-			doc, ok = *d, true
+func (a *APIService) deleteContents(ids []string) {
+	for _, id := range ids {
+		if err := a.Dao.DeleteContent(id); err != nil {
+			logger.Warnf("[Service] failed to delete content file (id: %s): %v", id, err)
 		}
-	})
-	return doc, ok
+	}
 }
 
 // descendants 는 rootID 의 모든 하위 문서 id 를 돌려준다 (rootID 제외).

@@ -1,0 +1,80 @@
+.block {
+  width: 100%;
+  margin: var(--space-1) 0;
+}
+
+.diagram {
+  display: flex;
+  justify-content: center;
+  min-height: 48px;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+
+.diagramEditable {
+  cursor: pointer;
+}
+
+.diagramEditable:hover {
+  background: var(--color-surface);
+}
+
+.svg {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.svg svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.placeholder {
+  align-self: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.error {
+  align-self: center;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.editorHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.code {
+  width: 100%;
+  min-height: 120px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.code:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+}

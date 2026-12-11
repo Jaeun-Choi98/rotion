@@ -11,12 +11,15 @@ var (
 	FAIL          = NewBaseResponse(1)
 	INVAILD_DATA  = NewBaseResponse(5)
 	INVALID_TOKEN = NewBaseResponse(6)
+	FORBIDDEN     = NewBaseResponse(7)
 
 	NOT_FOUND         = NewBaseResponse(10)
 	ARCHIVED_DOCUMENT = NewBaseResponse(11)
+	VERSION_CONFLICT  = NewBaseResponse(12)
 
 	INVALID_LOGIN  = NewBaseResponse(100)
 	DUPLICATE_USER = NewBaseResponse(102)
+	DUPLICATE_TEAM = NewBaseResponse(103)
 )
 
 func NewBaseResponse(result int) *BaseResponse {

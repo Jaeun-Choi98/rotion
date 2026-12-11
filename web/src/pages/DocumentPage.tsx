@@ -9,20 +9,22 @@ import {
   type UpdateDocumentBody,
 } from "../api/documents";
 import { Editor } from "../components/Editor";
-import { CheckIcon, CopyIcon, GlobeIcon, MenuIcon, MoreIcon, TrashIcon } from "../components/icons";
+import { CheckIcon, CopyIcon, DownloadIcon, GlobeIcon, MenuIcon, MoreIcon, TrashIcon } from "../components/icons";
 import { ConfirmModal } from "../components/Modal";
 import { MenuItem, Popover } from "../components/Popover";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
 import { useToast } from "../hooks/useToast";
+import { useWorkspace } from "../hooks/useWorkspace";
 import type { DocumentDetail } from "../types/document";
 import { displayTitle as toDisplayTitle, formatDateTime } from "../utils/format";
+import { documentToMarkdown, downloadMarkdown } from "../utils/markdown";
 import styles from "./DocumentPage.module.css";
 
 const SAVE_DELAY = 500;
 
 type LoadState = { kind: "loading" } | { kind: "error"; message: string; notFound: boolean } | { kind: "ready" };
-type SaveState = "idle" | "saving" | "saved" | "error";
+type SaveState = "idle" | "saving" | "saved" | "error" | "conflict";
 
 interface DocumentPageProps {
   docId: string;
@@ -31,12 +33,25 @@ interface DocumentPageProps {
 }
 
 export function DocumentPage(props: DocumentPageProps) {
-  // 문서가 바뀌면 상태(에디터 포함)를 완전히 새로 만든다
-  return <DocumentPageInner key={props.docId} {...props} />;
+  // 문서가 바뀌거나 최신 내용을 다시 불러올 때 상태(에디터 포함)를 완전히 새로 만든다
+  const [reloadKey, setReloadKey] = useState(0);
+  return (
+    <DocumentPageInner
+      key={`${props.docId}:${reloadKey}`}
+      {...props}
+      onReload={() => setReloadKey((n) => n + 1)}
+    />
+  );
 }
 
-function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPageProps) {
+function DocumentPageInner({
+  docId,
+  sidebarCollapsed,
+  openSidebar,
+  onReload,
+}: DocumentPageProps & { onReload: () => void }) {
   const { version, refresh } = useDocumentsRefresh();
+  const { workspaces, current: currentWorkspace, select: selectWorkspace } = useWorkspace();
   const { showToast } = useToast();
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
@@ -46,17 +61,25 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
   const [publishOpen, setPublishOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
   // 저장 대기 중인 변경분. 디바운스 후 한 번에 PATCH 한다.
   const pending = useRef<UpdateDocumentBody>({});
   const timer = useRef<number | undefined>(undefined);
   const saving = useRef<Promise<void>>(Promise.resolve());
+  // 서버에서 받은 마지막 버전. 제목/본문 저장 시 baseVersion 으로 보내 다른 사용자의 수정을 덮어쓰지 않게 한다.
+  const versionRef = useRef(0);
+  // 다른 사용자가 먼저 수정한 것이 감지되면 자동 저장을 멈춘다
+  const conflictRef = useRef(false);
+  const latestContent = useRef("");
 
   // 최초 로드
   useEffect(() => {
     const ctrl = new AbortController();
     getDocument(docId, ctrl.signal)
       .then((d) => {
+        versionRef.current = d.version;
+        latestContent.current = d.content;
         setDoc(d);
         setTitle(d.title);
         setLoad({ kind: "ready" });
@@ -93,14 +116,22 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
     if (Object.keys(body).length === 0) return saving.current;
     pending.current = {};
     setSaveState("saving");
-    // 저장 요청은 순서대로 보낸다
+    // 저장 요청은 순서대로 보낸다 (앞 요청의 응답 버전을 다음 요청의 baseVersion 으로 사용)
     saving.current = saving.current.then(async () => {
+      if (conflictRef.current) return;
       try {
-        const meta = await updateDocument(docId, body);
+        const meta = await updateDocument(docId, { ...body, baseVersion: versionRef.current });
+        versionRef.current = meta.version;
         setDoc((prev) => (prev ? { ...prev, updatedAt: meta.updatedAt } : prev));
         setSaveState(Object.keys(pending.current).length > 0 ? "saving" : "saved");
         if (body.title !== undefined) refresh();
       } catch (err) {
+        if (err instanceof ApiError && err.result === RESULT.VERSION_CONFLICT) {
+          conflictRef.current = true;
+          pending.current = {};
+          setSaveState("conflict");
+          return;
+        }
         setSaveState("error");
         showToast(errorMessage(err), "error");
       }
@@ -110,6 +141,7 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
 
   const schedule = useCallback(
     (patch: UpdateDocumentBody) => {
+      if (conflictRef.current) return;
       pending.current = { ...pending.current, ...patch };
       setSaveState("saving");
       window.clearTimeout(timer.current);
@@ -141,7 +173,31 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
     el.style.height = `${el.scrollHeight}px`;
   }, [title, load.kind]);
 
-  const handleContentChange = useCallback((content: string) => schedule({ content }), [schedule]);
+  const handleContentChange = useCallback(
+    (content: string) => {
+      latestContent.current = content;
+      schedule({ content });
+    },
+    [schedule],
+  );
+
+  // 다른 워크스페이스의 문서를 열면(검색, 링크 등) 사이드바도 그 워크스페이스로 맞춘다
+  const docWorkspaceId = doc?.workspaceId;
+  useEffect(() => {
+    if (!docWorkspaceId || !workspaces || currentWorkspace?.id === docWorkspaceId) return;
+    if (workspaces.some((w) => w.id === docWorkspaceId)) selectWorkspace(docWorkspaceId);
+  }, [docWorkspaceId, workspaces, currentWorkspace, selectWorkspace]);
+
+  // 충돌 시 내 화면의 제목/본문으로 서버 내용을 덮어쓴다
+  const handleOverwrite = async () => {
+    const meta = await updateDocument(docId, { title, content: latestContent.current });
+    versionRef.current = meta.version;
+    conflictRef.current = false;
+    setDoc((prev) => (prev ? { ...prev, updatedAt: meta.updatedAt } : prev));
+    setSaveState("saved");
+    refresh();
+    showToast("내 내용으로 저장되었습니다.");
+  };
 
   const handleArchive = async () => {
     setMenuOpen(false);
@@ -153,6 +209,16 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
       showToast("휴지통으로 이동했습니다.");
     } catch (err) {
       showToast(errorMessage(err), "error");
+    }
+  };
+
+  // 화면의 최신 내용(저장 전 포함)을 .md 로 내려받는다
+  const handleExport = () => {
+    setMenuOpen(false);
+    try {
+      downloadMarkdown(title, documentToMarkdown(title, latestContent.current));
+    } catch {
+      showToast("내보내지 못했습니다.", "error");
     }
   };
 
@@ -271,6 +337,9 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
                 }
               >
                 <div role="menu">
+                  <MenuItem icon={<DownloadIcon size={14} />} onClick={handleExport}>
+                    Markdown으로 내보내기
+                  </MenuItem>
                   <MenuItem icon={<TrashIcon size={14} />} onClick={handleArchive}>
                     휴지통으로 이동
                   </MenuItem>
@@ -280,6 +349,18 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
           )}
         </div>
       </div>
+
+      {saveState === "conflict" && !doc.isArchived && (
+        <div className={styles.banner} role="alert">
+          <span>다른 사용자가 이 페이지를 먼저 수정해 자동 저장을 멈췄습니다. 작성한 내용은 아직 저장되지 않았습니다.</span>
+          <button type="button" className="btn" onClick={onReload}>
+            최신 내용 불러오기
+          </button>
+          <button type="button" className="btn" onClick={() => setConfirmOverwrite(true)}>
+            내 내용으로 덮어쓰기
+          </button>
+        </div>
+      )}
 
       {doc.isArchived && (
         <div className={styles.banner} role="status">
@@ -315,6 +396,17 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
         <Editor initialContent={doc.content} editable={editable} onChange={handleContentChange} />
       </div>
 
+      {confirmOverwrite && (
+        <ConfirmModal
+          title="내 내용으로 덮어쓰기"
+          message="다른 사용자가 저장한 내용이 지금 화면의 제목과 본문으로 바뀝니다. 덮어쓴 내용은 되돌릴 수 없습니다."
+          confirmLabel="덮어쓰기"
+          danger
+          onConfirm={handleOverwrite}
+          onClose={() => setConfirmOverwrite(false)}
+        />
+      )}
+
       {confirmRemove && (
         <ConfirmModal
           title="영구 삭제"
@@ -331,6 +423,7 @@ function DocumentPageInner({ docId, sidebarCollapsed, openSidebar }: DocumentPag
 
 function SaveStatus({ state, updatedAt }: { state: SaveState; updatedAt: string }) {
   if (state === "saving") return <span className={styles.status}>저장 중...</span>;
+  if (state === "conflict") return <span className={`${styles.status} ${styles.statusError}`}>저장 안 됨</span>;
   if (state === "error")
     return (
       <span className={`${styles.status} ${styles.statusError}`} role="alert">
