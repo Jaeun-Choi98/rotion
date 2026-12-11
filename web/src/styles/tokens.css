@@ -1,0 +1,37 @@
+:root {
+  /* 색상: 무채색 중심 + 강조색 1개 */
+  --color-bg: #ffffff;
+  --color-surface: #f7f7f8;
+  --color-border: #e4e4e7;
+  --color-text: #18181b;
+  --color-text-muted: #71717a;
+  --color-primary: #2563eb;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+
+  /* 상호작용 상태 (무채색 오버레이) */
+  --color-hover: rgb(0 0 0 / 0.05);
+  --color-active: rgb(0 0 0 / 0.08);
+  --color-on-primary: #ffffff;
+  --color-overlay: rgb(0 0 0 / 0.3);
+
+  /* 간격: 4px 단위 */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px;
+  --space-4: 16px; --space-6: 24px; --space-8: 32px;
+
+  /* 타이포 */
+  --font-sans: "Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif;
+  --text-xs: 12px; --text-sm: 13px; --text-md: 14px;
+  --text-lg: 16px; --text-xl: 20px; --text-2xl: 24px;
+  --text-title: 40px;
+
+  --radius: 6px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-popover: 0 4px 12px rgb(0 0 0 / 0.08);
+
+  /* 레이아웃 */
+  --sidebar-width: 240px;
+  --content-width: 760px;
+  --editor-inline-padding: 54px; /* BlockNote 사이드 메뉴 여백과 맞춤 */
+}

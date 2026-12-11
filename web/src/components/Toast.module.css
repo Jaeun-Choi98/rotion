@@ -1,0 +1,23 @@
+.region {
+  position: fixed;
+  bottom: var(--space-6);
+  left: 50%;
+  z-index: 1100;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  max-width: 480px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-text);
+  color: var(--color-bg);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-popover);
+}
+
+.error {
+  background: var(--color-danger);
+  color: var(--color-on-primary);
+}

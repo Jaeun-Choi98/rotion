@@ -1,0 +1,26 @@
+# Go
+*.exe
+*.test
+*.out
+go.work
+go.work.sum
+
+# 설정/비밀값 (example.env.ini는 커밋)
+*.env
+*.ini
+!example.env.ini
+*.crt
+*.key
+
+# 실행 산출물
+/**/log/
+/cmd/server/data/
+/cmd/server/server
+
+# Frontend
+web/node_modules/
+web/dist/
+
+.claude
+.vscode
+.DS_Store

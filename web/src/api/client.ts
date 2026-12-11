@@ -1,0 +1,96 @@
+// 백엔드 response.BaseResponse 형식
+export interface BaseResponse<T> {
+  result: number;
+  data: T;
+}
+
+export const RESULT = {
+  SUCCESS: 0,
+  FAIL: 1,
+  INVALID_DATA: 5,
+  INVALID_TOKEN: 6,
+  NOT_FOUND: 10,
+  ARCHIVED_DOCUMENT: 11,
+  INVALID_LOGIN: 100,
+  DUPLICATE_USER: 102,
+} as const;
+
+const MESSAGES: Record<number, string> = {
+  [RESULT.INVALID_DATA]: "입력값이 올바르지 않습니다.",
+  [RESULT.INVALID_TOKEN]: "로그인이 필요합니다.",
+  [RESULT.NOT_FOUND]: "문서를 찾을 수 없습니다.",
+  [RESULT.ARCHIVED_DOCUMENT]: "휴지통에 있는 문서는 수정할 수 없습니다.",
+  [RESULT.INVALID_LOGIN]: "아이디 또는 비밀번호가 올바르지 않습니다.",
+  [RESULT.DUPLICATE_USER]: "이미 사용 중인 아이디입니다.",
+};
+
+export class ApiError extends Error {
+  status: number;
+  result: number | null;
+
+  constructor(status: number, result: number | null, message: string) {
+    super(message);
+    this.status = status;
+    this.result = result;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/** 401 응답 시 호출할 처리 (AuthProvider 가 등록: 사용자 정보 초기화 후 로그인 화면 이동) */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+  /** true 면 401 이어도 로그인 화면으로 이동하지 않는다 (로그인/세션 확인/공개 문서 요청) */
+  skipAuthRedirect?: boolean;
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, signal, skipAuthRedirect = false } = options;
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      signal,
+      credentials: "same-origin",
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError(0, null, "서버에 연결할 수 없습니다.");
+  }
+
+  let payload: BaseResponse<T> | null = null;
+  try {
+    payload = (await res.json()) as BaseResponse<T> | null;
+  } catch {
+    payload = null;
+  }
+
+  if (res.status === 401 && !skipAuthRedirect) {
+    unauthorizedHandler?.();
+  }
+
+  const result = payload && typeof payload.result === "number" ? payload.result : null;
+  if (!res.ok || result !== RESULT.SUCCESS) {
+    const message = (result !== null && MESSAGES[result]) || "요청을 처리하지 못했습니다.";
+    throw new ApiError(res.status, result, message);
+  }
+  return (payload as BaseResponse<T>).data;
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return "알 수 없는 오류가 발생했습니다.";
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}

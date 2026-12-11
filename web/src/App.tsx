@@ -1,0 +1,68 @@
+import { useEffect } from "react";
+import { useAuth } from "./hooks/useAuth";
+import { matchPath, navigate, usePathname } from "./hooks/useRoute";
+import { AuthPage } from "./pages/AuthPage";
+import { DocumentPage } from "./pages/DocumentPage";
+import { HomePage } from "./pages/HomePage";
+import { MainLayout } from "./pages/MainLayout";
+import { PreviewPage } from "./pages/PreviewPage";
+
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, true), [to]);
+  return null;
+}
+
+export function App() {
+  const pathname = usePathname();
+  const { status, retry } = useAuth();
+
+  // 공개 문서는 로그인 여부와 관계없이 보여준다
+  const preview = matchPath("/preview/:id", pathname);
+  if (preview) return <PreviewPage docId={preview.id} />;
+
+  if (status === "loading") return <div className="state-message">불러오는 중...</div>;
+  if (status === "error") {
+    return (
+      <div className="state-message error" role="alert">
+        서버에 연결할 수 없습니다.
+        <div style={{ marginTop: "var(--space-4)" }}>
+          <button type="button" className="btn" onClick={retry}>
+            다시 시도
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const authed = status === "authenticated";
+
+  if (pathname === "/login" || pathname === "/signup") {
+    if (authed) return <Redirect to="/documents" />;
+    return <AuthPage key={pathname} mode={pathname === "/login" ? "login" : "signup"} />;
+  }
+
+  if (pathname === "/") return <Redirect to={authed ? "/documents" : "/login"} />;
+
+  const docMatch = matchPath("/documents/:id", pathname);
+  if (pathname === "/documents" || docMatch) {
+    if (!authed) return <Redirect to="/login" />;
+    return (
+      <MainLayout activeId={docMatch?.id ?? null}>
+        {(layout) =>
+          docMatch ? <DocumentPage docId={docMatch.id} {...layout} /> : <HomePage {...layout} />
+        }
+      </MainLayout>
+    );
+  }
+
+  return (
+    <div className="state-message">
+      페이지를 찾을 수 없습니다.
+      <div style={{ marginTop: "var(--space-4)" }}>
+        <button type="button" className="btn" onClick={() => navigate("/")}>
+          처음으로
+        </button>
+      </div>
+    </div>
+  );
+}
