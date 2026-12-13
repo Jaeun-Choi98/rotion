@@ -11,7 +11,7 @@ import {
 } from "@blocknote/react";
 import { useMemo } from "react";
 import { RotionFilePanel } from "./editor/FilePanel";
-import { mermaidSlashItem, schema, type RotionPartialBlock } from "./editor/schema";
+import { mermaidSlashItem, statusSlashItem, schema, type RotionPartialBlock } from "./editor/schema";
 
 interface EditorProps {
   /** BlockNote 블록 배열 JSON 문자열 ("" 이면 빈 문서) */
@@ -49,7 +49,7 @@ export function Editor({ initialContent, editable, onChange, uploadFile }: Edito
       <SuggestionMenuController
         triggerCharacter="/"
         getItems={async (query) =>
-          filterSuggestionItems([...getDefaultReactSlashMenuItems(editor), mermaidSlashItem(editor)], query)
+          filterSuggestionItems([...getDefaultReactSlashMenuItems(editor), statusSlashItem(editor), mermaidSlashItem(editor)], query)
         }
       />
       <FilePanelController filePanel={RotionFilePanel} />

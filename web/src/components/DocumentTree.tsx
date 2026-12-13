@@ -3,10 +3,11 @@ import { archiveDocument, createDocument, listChildren } from "../api/documents"
 import { errorMessage, isAbortError } from "../api/client";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
+import { copyPage, usePastePage } from "../hooks/usePageClipboard";
 import { useToast } from "../hooks/useToast";
 import type { DocumentMeta } from "../types/document";
 import { displayTitle } from "../utils/format";
-import { ChevronDownIcon, ChevronRightIcon, FileIcon, MoreIcon, PlusIcon, TrashIcon } from "./icons";
+import { ChevronDownIcon, ChevronRightIcon, CopyIcon, FileIcon, MoreIcon, PasteIcon, PlusIcon, TrashIcon } from "./icons";
 import { MenuItem, Popover } from "./Popover";
 import styles from "./Sidebar.module.css";
 
@@ -81,7 +82,33 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { copied, paste, pasting } = usePastePage();
   const active = doc.id === activeId;
+
+  const handleCopy = () => {
+    setMenuOpen(false);
+    copyPage({ id: doc.id, title: doc.title });
+    showToast(`"${displayTitle(doc.title)}" 페이지를 복사했습니다. 붙여넣을 위치에서 붙여넣기를 선택하세요.`);
+  };
+
+  // 하위 페이지로 붙여넣는다
+  const handlePaste = async () => {
+    setMenuOpen(false);
+    if (await paste(doc.workspaceId, doc.id)) setExpanded(true);
+  };
+
+  // 페이지 이름에 포커스가 있을 때 Ctrl/Cmd+C, Ctrl/Cmd+V
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === "c") {
+      e.preventDefault();
+      handleCopy();
+    } else if (key === "v" && copied) {
+      e.preventDefault();
+      void handlePaste();
+    }
+  };
 
   const handleCreateChild = async () => {
     if (busy) return;
@@ -133,6 +160,7 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
           type="button"
           className={styles.itemLabel}
           title={displayTitle(doc.title)}
+          onKeyDown={handleKeyDown}
           onClick={(e) => {
             e.stopPropagation();
             navigate(`/documents/${doc.id}`);
@@ -163,6 +191,14 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
             }
           >
             <div role="menu">
+              <MenuItem icon={<CopyIcon size={14} />} onClick={handleCopy}>
+                복사
+              </MenuItem>
+              {copied && (
+                <MenuItem icon={<PasteIcon size={14} />} onClick={() => void handlePaste()}>
+                  {pasting ? "붙여넣는 중..." : "하위 페이지로 붙여넣기"}
+                </MenuItem>
+              )}
               <MenuItem icon={<TrashIcon size={14} />} onClick={handleArchive}>
                 휴지통으로 이동
               </MenuItem>

@@ -68,3 +68,8 @@ export function uploadFile(documentId: string, file: File) {
   form.append("file", file);
   return request<UploadedFile>(`/api/documents/${q(documentId)}/files`, { method: "POST", body: form });
 }
+
+/** 문서와 하위 문서를 workspaceId 의 parentId 아래로 복사한다 (parentId 가 비면 최상위). 복사본 최상위 문서를 돌려준다. */
+export function copyDocument(id: string, workspaceId: string, parentId = "") {
+  return request<DocumentMeta>(`/api/documents/${q(id)}/copy`, { method: "POST", body: { workspaceId, parentId } });
+}

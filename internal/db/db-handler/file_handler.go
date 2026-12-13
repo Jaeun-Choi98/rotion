@@ -60,6 +60,7 @@ type DBHandlerInterface interface {
 	// SaveUploadFile 은 r 을 최대 maxBytes 까지 저장하고 저장한 크기를 돌려준다. 넘으면 ErrTooLarge.
 	SaveUploadFile(id string, r io.Reader, maxBytes int64) (int64, error)
 	UploadFilePath(id string) (string, error)
+	OpenUploadFile(id string) (*os.File, error)
 	DeleteUploadFile(id string) error
 
 	Close() error
@@ -256,6 +257,15 @@ func (h *FileHandler) SaveUploadFile(id string, r io.Reader, maxBytes int64) (in
 		return 0, err
 	}
 	return n, nil
+}
+
+// OpenUploadFile 은 저장된 첨부 파일을 읽기용으로 연다. 호출한 쪽에서 닫아야 한다.
+func (h *FileHandler) OpenUploadFile(id string) (*os.File, error) {
+	path, err := h.UploadFilePath(id)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(path)
 }
 
 func (h *FileHandler) DeleteUploadFile(id string) error {

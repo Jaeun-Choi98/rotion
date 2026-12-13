@@ -5,11 +5,25 @@ import { useAuth } from "../hooks/useAuth";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
 import { useToast } from "../hooks/useToast";
+import { usePastePage } from "../hooks/usePageClipboard";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { Workspace } from "../types/document";
 import { DocumentList } from "./DocumentTree";
 import { markdownToDocument } from "../utils/markdown";
-import { CheckIcon, ChevronsLeftIcon, FileIcon, LogoutIcon, PlusIcon, SearchIcon, TeamIcon, TrashIcon, UploadIcon, UserIcon } from "./icons";
+import {
+  CheckIcon,
+  ChevronsLeftIcon,
+  FileIcon,
+  LogoutIcon,
+  PasteIcon,
+  PlusIcon,
+  SearchIcon,
+  TeamIcon,
+  TrashIcon,
+  UploadIcon,
+  UserIcon,
+} from "./icons";
+import { displayTitle } from "../utils/format";
 import { MenuItem, Popover } from "./Popover";
 import styles from "./Sidebar.module.css";
 import { TrashPanel } from "./TrashPanel";
@@ -26,6 +40,7 @@ const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
   const { user, logout } = useAuth();
   const { workspaces, current, error: wsError, select, reload } = useWorkspace();
+  const { copied, paste, pasting } = usePastePage();
   const { refresh } = useDocumentsRefresh();
   const { showToast } = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -229,7 +244,22 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
         />
       </div>
 
-      <div className={styles.sectionLabel}>페이지</div>
+      <div className={styles.sectionHeader}>
+        <span className={styles.sectionLabel}>페이지</span>
+        {copied && current && (
+          <button
+            type="button"
+            className={styles.pasteButton}
+            aria-label={`"${displayTitle(copied.title)}" 페이지를 최상위에 붙여넣기`}
+            title={`"${displayTitle(copied.title)}" 페이지를 최상위에 붙여넣기`}
+            disabled={pasting}
+            onClick={() => void paste(current.id)}
+          >
+            <PasteIcon size={12} />
+            {pasting ? "붙여넣는 중..." : "붙여넣기"}
+          </button>
+        )}
+      </div>
       <nav className={styles.tree} aria-label="페이지 목록">
         {body}
       </nav>
