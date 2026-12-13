@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"io"
 	"rotion/internal/db/entity"
 )
 
@@ -13,6 +14,7 @@ var (
 	ErrDuplicateTeam    = errors.New("team name already exists")
 	ErrInvalidLogin     = errors.New("invalid username or password")
 	ErrArchivedDocument = errors.New("document is archived")
+	ErrFileTooLarge     = errors.New("file too large")
 	ErrVersionConflict  = errors.New("document was modified by another user")
 )
 
@@ -36,6 +38,21 @@ type Workspace struct {
 	ID   string
 	Type string
 	Name string
+}
+
+// UnusedUpload 는 어느 문서에서도 쓰지 않는 첨부 파일.
+type UnusedUpload struct {
+	entity.Upload
+	DocumentTitle  string
+	DocumentExists bool
+	WorkspaceName  string
+}
+
+type UnusedUploadReport struct {
+	GraceHours int
+	TotalCount int
+	TotalSize  int64
+	Items      []UnusedUpload
 }
 
 type UpdateDocumentInput struct {
@@ -68,6 +85,13 @@ type APIServcieInterface interface {
 	RestoreDocument(p Principal, docID string) error
 	RemoveDocument(p Principal, docID string) error
 	GetPublishedDocument(docID string) (entity.Document, string, error)
+
+	// 첨부 파일
+	UploadFile(p Principal, docID, name string, r io.Reader) (entity.Upload, error)
+	GetUploadFile(p *Principal, fileID string) (entity.Upload, string, error)
+	ListUnusedUploads(p Principal) (UnusedUploadReport, error)
+	// CleanupUploads 는 삭제한 개수와 크기(바이트)를 돌려준다.
+	CleanupUploads(p Principal, ids []string) (int, int64, error)
 
 	// 관리자
 	ListUsers(p Principal) ([]entity.User, error)

@@ -53,3 +53,18 @@ export function getPublishedDocument(id: string, signal?: AbortSignal) {
     skipAuthRedirect: true,
   });
 }
+
+// 백엔드 response.UploadResponse
+export interface UploadedFile {
+  id: string;
+  url: string;
+  name: string;
+  mimeType: string;
+  size: number;
+}
+
+export function uploadFile(documentId: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return request<UploadedFile>(`/api/documents/${q(documentId)}/files`, { method: "POST", body: form });
+}

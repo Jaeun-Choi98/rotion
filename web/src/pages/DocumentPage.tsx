@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, errorMessage, isAbortError, RESULT } from "../api/client";
-import {
-  archiveDocument,
-  getDocument,
-  removeDocument,
-  restoreDocument,
-  updateDocument,
-  type UpdateDocumentBody,
-} from "../api/documents";
+import { archiveDocument, getDocument, removeDocument, restoreDocument, type UpdateDocumentBody, updateDocument, uploadFile } from "../api/documents";
 import { Editor } from "../components/Editor";
 import { CheckIcon, CopyIcon, DownloadIcon, GlobeIcon, MenuIcon, MoreIcon, TrashIcon } from "../components/icons";
 import { ConfirmModal } from "../components/Modal";
@@ -212,6 +205,20 @@ function DocumentPageInner({
     }
   };
 
+  // 이미지/영상/파일 블록 업로드. 실패 사유(크기 초과 등)는 토스트로 알린다.
+  const handleUpload = useCallback(
+    async (file: File) => {
+      try {
+        const uploaded = await uploadFile(docId, file);
+        return uploaded.url;
+      } catch (err) {
+        showToast(errorMessage(err), "error");
+        throw err;
+      }
+    },
+    [docId, showToast],
+  );
+
   // 화면의 최신 내용(저장 전 포함)을 .md 로 내려받는다
   const handleExport = () => {
     setMenuOpen(false);
@@ -393,7 +400,7 @@ function DocumentPageInner({
             if (e.key === "Enter") e.preventDefault();
           }}
         />
-        <Editor initialContent={doc.content} editable={editable} onChange={handleContentChange} />
+        <Editor initialContent={doc.content} editable={editable} onChange={handleContentChange} uploadFile={handleUpload} />
       </div>
 
       {confirmOverwrite && (

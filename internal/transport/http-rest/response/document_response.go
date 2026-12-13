@@ -112,3 +112,50 @@ func ToTeamListResponse(list []entity.Team) []TeamResponse {
 	}
 	return result
 }
+
+type UploadResponse struct {
+	ID       string `json:"id"`
+	URL      string `json:"url"`
+	Name     string `json:"name"`
+	MimeType string `json:"mimeType"`
+	Size     int64  `json:"size"`
+}
+
+func ToUploadResponse(u entity.Upload) UploadResponse {
+	return UploadResponse{ID: u.ID, URL: "/api/files/" + u.ID, Name: u.Name, MimeType: u.MimeType, Size: u.Size}
+}
+
+type UnusedUploadResponse struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	MimeType       string    `json:"mimeType"`
+	Size           int64     `json:"size"`
+	CreatedAt      time.Time `json:"createdAt"`
+	DocumentID     string    `json:"documentId"`
+	DocumentTitle  string    `json:"documentTitle"`
+	DocumentExists bool      `json:"documentExists"`
+	WorkspaceName  string    `json:"workspaceName"`
+}
+
+type UnusedUploadReportResponse struct {
+	GraceHours int                    `json:"graceHours"`
+	TotalCount int                    `json:"totalCount"`
+	TotalSize  int64                  `json:"totalSize"`
+	Items      []UnusedUploadResponse `json:"items"`
+}
+
+func ToUnusedUploadReportResponse(r service.UnusedUploadReport) UnusedUploadReportResponse {
+	items := make([]UnusedUploadResponse, 0, len(r.Items))
+	for _, u := range r.Items {
+		items = append(items, UnusedUploadResponse{
+			ID: u.ID, Name: u.Name, MimeType: u.MimeType, Size: u.Size, CreatedAt: u.CreatedAt,
+			DocumentID: u.DocumentID, DocumentTitle: u.DocumentTitle, DocumentExists: u.DocumentExists, WorkspaceName: u.WorkspaceName,
+		})
+	}
+	return UnusedUploadReportResponse{GraceHours: r.GraceHours, TotalCount: r.TotalCount, TotalSize: r.TotalSize, Items: items}
+}
+
+type CleanupUploadsResponse struct {
+	DeletedCount int   `json:"deletedCount"`
+	DeletedSize  int64 `json:"deletedSize"`
+}

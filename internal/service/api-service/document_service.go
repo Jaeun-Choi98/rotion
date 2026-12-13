@@ -280,7 +280,9 @@ func (a *APIService) GetPublishedDocument(docID string) (entity.Document, string
 	return doc, content, nil
 }
 
+// deleteContents 는 영구 삭제된 문서들의 본문 파일과 첨부 파일을 지운다.
 func (a *APIService) deleteContents(ids []string) {
+	a.deleteUploadsOf(ids)
 	for _, id := range ids {
 		if err := a.Dao.DeleteContent(id); err != nil {
 			logger.Warnf("[Service] failed to delete content file (id: %s): %v", id, err)

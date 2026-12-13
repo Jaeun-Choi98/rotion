@@ -1,0 +1,32 @@
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.summaryText {
+  flex: 1;
+  color: var(--color-text-muted);
+}
+
+.summaryText strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.colName { width: 30%; }
+.colDoc { width: 30%; }
+.colSize { width: 14%; text-align: right; }
+.colDate { width: 26%; }
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sub {
+  display: block;
+  font-size: var(--text-xs);
+}

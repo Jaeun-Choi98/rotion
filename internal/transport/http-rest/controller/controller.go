@@ -58,6 +58,10 @@ func (c *Controller) RoutePath() {
 	docs.POST("/:id/archive", c.HandleArchiveDocument)
 	docs.POST("/:id/restore", c.HandleRestoreDocument)
 	docs.DELETE("/:id", c.HandleRemoveDocument)
+	docs.POST("/:id/files", c.HandleUploadFile)
+
+	// 첨부 파일: 로그인 사용자는 워크스페이스 권한, 비로그인은 게시된 문서의 파일만
+	api.GET("/files/:id", middleware.OptionalJWTMiddleware(c.Config.JwtSecret, c.validateSession), c.HandleGetFile)
 
 	// 관리자 전용
 	admin := api.Group("/admin")
@@ -69,6 +73,8 @@ func (c *Controller) RoutePath() {
 	admin.POST("/teams", c.HandleCreateTeam)
 	admin.PATCH("/teams/:id", c.HandleUpdateTeam)
 	admin.DELETE("/teams/:id", c.HandleDeleteTeam)
+	admin.GET("/uploads/unused", c.HandleListUnusedUploads)
+	admin.POST("/uploads/cleanup", c.HandleCleanupUploads)
 
 	// 공개 게시 문서 (인증 없음)
 	api.GET("/public/documents/:id", c.HandleGetPublishedDocument)
@@ -92,6 +98,8 @@ func serviceError(ctx *gin.Context, err error) {
 		ctx.Error(httperr.FORBIDDEN.Add(err, response.FORBIDDEN))
 	case errors.Is(err, service.ErrArchivedDocument):
 		ctx.Error(httperr.CONFLICT.Add(err, response.ARCHIVED_DOCUMENT))
+	case errors.Is(err, service.ErrFileTooLarge):
+		ctx.Error(httperr.TOO_LARGE.Add(err, response.FILE_TOO_LARGE))
 	case errors.Is(err, service.ErrVersionConflict):
 		ctx.Error(httperr.CONFLICT.Add(err, response.VERSION_CONFLICT))
 	case errors.Is(err, service.ErrDuplicateUser):

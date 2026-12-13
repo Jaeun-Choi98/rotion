@@ -65,7 +65,19 @@ data/users.json            users (passwords stored as PBKDF2-SHA256 hashes)
 data/teams.json            teams (name, member ids)
 data/documents.json        document metadata (workspaceId, version, ...)
 data/contents/{id}.json    document body (BlockNote JSON)
+data/uploads.json          attachment metadata (documentId, name, size, ...)
+data/uploads/{id}          attachment files (image / video / audio / file blocks)
 ```
+
+Attachments:
+- Upload from the image/video/audio/file block's "업로드" tab (or paste/drop a file). Max size per file: `[STORAGE] MAX_UPLOAD_MB` (default 20).
+- Access follows the page: workspace members (and the admin) can read them; anonymous users only for published, non-archived pages.
+- Images, video, audio and PDF are served inline; everything else is served as a download. All responses use `X-Content-Type-Options: nosniff` and a sandboxed CSP, so uploaded HTML/SVG can't run scripts.
+- Files are deleted when their page is permanently deleted (including team/user deletion). Removing a block from a page does not delete its file right away.
+- Unused files: admin → workspace menu → 첨부 파일 정리 lists files that no page body (trash included) references, and deletes them after confirmation.
+  - All pages are scanned, so a file copied into another page counts as used there.
+  - Only files uploaded, and whose page was last edited, more than `[STORAGE] ORPHAN_GRACE_HOURS` ago (default 24, min 1) are listed. This protects uploads that haven't been autosaved yet and blocks that can still be brought back with undo.
+  - On cleanup the server checks again and skips any file that became used after the list was loaded.
 
 Files are written to a temp file and then renamed, so a crash mid-write won't corrupt existing data. Only one server process may use a given `DATA_DIR`.
 Documents created before workspaces existed are moved to their owner's personal workspace on startup.
@@ -84,6 +96,10 @@ Documents created before workspaces existed are moved to their owner's personal 
 | GET / PATCH / DELETE | /api/documents/:id | Get / update (title, content, isPublished, `baseVersion` → 409 on conflict) / delete permanently (trashed pages only) |
 | POST | /api/documents/:id/archive, /restore | Move to trash / restore |
 | GET | /api/public/documents/:id | Published page (no auth) |
+| POST | /api/documents/:id/files | Upload an attachment (multipart, field `file`) |
+| GET | /api/files/:id | Download an attachment (login, or published page) |
+| GET | /api/admin/uploads/unused | Unused attachments (admin) |
+| POST | /api/admin/uploads/cleanup | Delete unused attachments by id (admin) |
 | GET | /api/admin/users | All users (admin) |
 | DELETE | /api/admin/users/:id | Delete user: personal pages deleted, removed from teams, team pages kept (admin) |
 | PUT | /api/admin/users/:id/password | Reset password `{password}`; ends the user's existing sessions (admin) |

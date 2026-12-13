@@ -36,3 +36,15 @@ type Document struct {
 	// 워크스페이스 도입 전 데이터의 소유자. 기동 시 WorkspaceID 로 옮긴 뒤 비운다.
 	LegacyUserID string `json:"userId,omitempty"`
 }
+
+// Upload 는 문서에 첨부된 파일(이미지/영상/파일 블록). 실제 파일은 DATA_DIR/uploads/{id} 에 저장한다.
+// 접근 권한은 소속 문서를 따른다.
+type Upload struct {
+	ID         string    `json:"id"`
+	DocumentID string    `json:"documentId"`
+	Name       string    `json:"name"`
+	MimeType   string    `json:"mimeType"`
+	Size       int64     `json:"size"`
+	CreatedBy  string    `json:"createdBy"`
+	CreatedAt  time.Time `json:"createdAt"`
+}

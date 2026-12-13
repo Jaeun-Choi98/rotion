@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,6 +22,8 @@ import (
  *  DATA_DIR/teams.json            팀 목록
  *  DATA_DIR/documents.json        문서 메타데이터 목록
  *  DATA_DIR/contents/{id}.json    문서 본문(BlockNote JSON 문자열)
+ *  DATA_DIR/uploads.json          첨부 파일 메타데이터 목록
+ *  DATA_DIR/uploads/{id}          첨부 파일 원본
  *
  * 기동 시 메타데이터를 메모리에 올리고, 변경될 때마다 임시 파일에 쓴 뒤 rename 으로 교체한다.
  * 쓰기는 한 프로세스에서만 한다는 전제다 (여러 서버 인스턴스가 같은 DATA_DIR 을 공유하면 안 됨).
@@ -28,7 +31,10 @@ import (
  * 테이블마다 락이 따로 있다. 교착을 막기 위해 Read/Write 콜백 안에서 다른 테이블의 Read/Write 를 호출하지 않는다.
  */
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound = errors.New("not found")
+	ErrTooLarge = errors.New("file too large")
+)
 
 var idPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
@@ -47,6 +53,14 @@ type DBHandlerInterface interface {
 	GetContent(docID string) (string, error)
 	SaveContent(docID, content string) error
 	DeleteContent(docID string) error
+
+	// 첨부 파일
+	ReadUploads(fn func(uploads map[string]*entity.Upload))
+	WriteUploads(fn func(uploads map[string]*entity.Upload) (bool, error)) error
+	// SaveUploadFile 은 r 을 최대 maxBytes 까지 저장하고 저장한 크기를 돌려준다. 넘으면 ErrTooLarge.
+	SaveUploadFile(id string, r io.Reader, maxBytes int64) (int64, error)
+	UploadFilePath(id string) (string, error)
+	DeleteUploadFile(id string) error
 
 	Close() error
 }
@@ -97,18 +111,21 @@ func (t *table[T]) write(fn func(map[string]*T) (bool, error)) error {
 }
 
 type FileHandler struct {
-	dir   string
-	users *table[entity.User]
-	teams *table[entity.Team]
-	docs  *table[entity.Document]
+	dir     string
+	users   *table[entity.User]
+	teams   *table[entity.Team]
+	docs    *table[entity.Document]
+	uploads *table[entity.Upload]
 
 	contentMu sync.Mutex
 }
 
 func NewDBHandler(dataDir string) (DBHandlerInterface, error) {
 	h := &FileHandler{dir: dataDir}
-	if err := os.MkdirAll(h.contentDir(), 0o755); err != nil {
-		return nil, fmt.Errorf("[DB] failed to create data dir: %w", err)
+	for _, dir := range []string{h.contentDir(), h.uploadDir()} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("[DB] failed to create data dir: %w", err)
+		}
 	}
 
 	var err error
@@ -122,8 +139,12 @@ func NewDBHandler(dataDir string) (DBHandlerInterface, error) {
 		return nil, err
 	}
 
-	logger.Infof("[DB] file storage loaded (dir: %s, users: %d, teams: %d, documents: %d)",
-		dataDir, len(h.users.rows), len(h.teams.rows), len(h.docs.rows))
+	if h.uploads, err = newTable(filepath.Join(dataDir, "uploads.json"), func(u *entity.Upload) string { return u.ID }); err != nil {
+		return nil, err
+	}
+
+	logger.Infof("[DB] file storage loaded (dir: %s, users: %d, teams: %d, documents: %d, uploads: %d)",
+		dataDir, len(h.users.rows), len(h.teams.rows), len(h.docs.rows), len(h.uploads.rows))
 	return h, nil
 }
 
@@ -187,6 +208,61 @@ func (h *FileHandler) DeleteContent(docID string) error {
 	}
 	h.contentMu.Lock()
 	defer h.contentMu.Unlock()
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (h *FileHandler) uploadDir() string { return filepath.Join(h.dir, "uploads") }
+
+func (h *FileHandler) ReadUploads(fn func(map[string]*entity.Upload)) { h.uploads.read(fn) }
+func (h *FileHandler) WriteUploads(fn func(map[string]*entity.Upload) (bool, error)) error {
+	return h.uploads.write(fn)
+}
+
+func (h *FileHandler) UploadFilePath(id string) (string, error) {
+	// id 는 uuid 만 허용해 경로 탐색을 막는다
+	if !idPattern.MatchString(id) {
+		return "", ErrNotFound
+	}
+	return filepath.Join(h.uploadDir(), id), nil
+}
+
+func (h *FileHandler) SaveUploadFile(id string, r io.Reader, maxBytes int64) (int64, error) {
+	path, err := h.UploadFilePath(id)
+	if err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp(h.uploadDir(), ".tmp-*")
+	if err != nil {
+		return 0, err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	// 제한보다 1바이트 더 읽어서 초과 여부를 판단한다
+	n, err := io.Copy(tmp, io.LimitReader(r, maxBytes+1))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return 0, err
+	}
+	if n > maxBytes {
+		return 0, ErrTooLarge
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (h *FileHandler) DeleteUploadFile(id string) error {
+	path, err := h.UploadFilePath(id)
+	if err != nil {
+		return err
+	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

@@ -44,6 +44,20 @@ func JWTMiddleware(secret string, validate SessionValidator) gin.HandlerFunc {
 	}
 }
 
+// OptionalJWTMiddleware 는 유효한 jwt 쿠키가 있을 때만 사용자 정보를 컨텍스트에 저장한다.
+// 쿠키가 없거나 유효하지 않아도 요청을 막지 않는다 (공개 리소스와 로그인 리소스를 함께 처리하는 경로용).
+func OptionalJWTMiddleware(secret string, validate SessionValidator) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if cookie, err := ctx.Request.Cookie(JwtCookieName); err == nil && cookie.Value != "" {
+			if claims, err := jwt.VaildJwtHS256(cookie.Value, secret); err == nil && validate(claims) {
+				ctx.Set(CtxUserIDKey, claims.UserID)
+				ctx.Set(CtxIsAdminKey, claims.IsAdmin)
+			}
+		}
+		ctx.Next()
+	}
+}
+
 // AdminOnly 는 JWTMiddleware 뒤에 두어 관리자 토큰만 통과시킨다.
 func AdminOnly() gin.HandlerFunc {
 	return func(ctx *gin.Context) {

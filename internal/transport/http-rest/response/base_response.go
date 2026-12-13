@@ -16,6 +16,7 @@ var (
 	NOT_FOUND         = NewBaseResponse(10)
 	ARCHIVED_DOCUMENT = NewBaseResponse(11)
 	VERSION_CONFLICT  = NewBaseResponse(12)
+	FILE_TOO_LARGE    = NewBaseResponse(13)
 
 	INVALID_LOGIN  = NewBaseResponse(100)
 	DUPLICATE_USER = NewBaseResponse(102)

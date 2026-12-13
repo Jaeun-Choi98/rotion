@@ -187,3 +187,118 @@ button:disabled {
 .bn-editor[contenteditable="false"] .bn-block-content.ProseMirror-selectednode > ::after {
   display: none;
 }
+
+/* 미디어 블록 업로드/임베드 창: BlockNote(ariakit) 기본 스타일을 토큰 기준으로 맞춘다 */
+.bn-ariakit .bn-ak-wrapper.bn-panel {
+  width: 320px;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-sans);
+}
+
+.bn-ariakit .bn-panel .bn-ak-tab-list {
+  gap: var(--space-1);
+}
+
+.bn-ariakit .bn-panel .bn-ak-tab {
+  height: 28px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  border-radius: var(--radius);
+  outline-color: var(--color-primary);
+}
+
+.bn-ariakit .bn-panel .bn-ak-tab:hover {
+  background: var(--color-hover);
+}
+
+.bn-ariakit .bn-panel .bn-ak-tab[aria-selected="true"],
+.bn-ariakit .bn-panel .bn-ak-tab:hover[aria-selected="true"] {
+  color: var(--color-text);
+  background: var(--color-active);
+}
+
+.bn-ariakit .bn-panel .bn-ak-tab:active,
+.bn-ariakit .bn-panel .bn-ak-tab[data-active] {
+  padding-top: 0;
+}
+
+.bn-ariakit .bn-panel .bn-ak-panels {
+  padding: 0;
+}
+
+.bn-ariakit .bn-panel .bn-tab-panel {
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+/* 임베드 탭: URL 입력 + 버튼 */
+.bn-ariakit .bn-panel .bn-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bn-ariakit .bn-panel .bn-ak-input {
+  height: 32px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-md);
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+.bn-ariakit .bn-panel .bn-ak-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.bn-ariakit .bn-panel .bn-ak-input:focus-visible,
+.bn-ariakit .bn-panel .bn-ak-input[data-focus-visible] {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.bn-ariakit .bn-panel .bn-ak-button,
+.rotion-upload-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: none;
+  cursor: pointer;
+  outline-offset: 2px;
+  outline-color: var(--color-primary);
+}
+
+.bn-ariakit .bn-panel .bn-ak-button:hover,
+.rotion-upload-button:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.rotion-upload-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rotion-upload-error {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+}

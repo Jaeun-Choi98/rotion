@@ -42,3 +42,23 @@ export interface AdminUser {
   name: string;
   createdAt: string;
 }
+
+// 미사용 첨부 파일 (response.UnusedUploadReportResponse)
+export interface UnusedUpload {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+  documentId: string;
+  documentTitle: string;
+  documentExists: boolean;
+  workspaceName: string;
+}
+
+export interface UnusedUploadReport {
+  graceHours: number;
+  totalCount: number;
+  totalSize: number;
+  items: UnusedUpload[];
+}

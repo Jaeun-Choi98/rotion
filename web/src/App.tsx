@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { matchPath, navigate, usePathname } from "./hooks/useRoute";
 import { AdminTeamsPage } from "./pages/AdminTeamsPage";
+import { AdminFilesPage } from "./pages/AdminFilesPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { AuthPage } from "./pages/AuthPage";
 import { DocumentPage } from "./pages/DocumentPage";
@@ -48,15 +49,18 @@ export function App() {
   const docMatch = matchPath("/documents/:id", pathname);
   const isAdminTeams = pathname === "/admin/teams";
   const isAdminUsers = pathname === "/admin/users";
-  if (pathname === "/documents" || docMatch || isAdminTeams || isAdminUsers) {
+  const isAdminFiles = pathname === "/admin/files";
+  const isAdminPage = isAdminTeams || isAdminUsers || isAdminFiles;
+  if (pathname === "/documents" || docMatch || isAdminPage) {
     if (!authed) return <Redirect to="/login" />;
-    if ((isAdminTeams || isAdminUsers) && user?.role !== "admin") return <Redirect to="/documents" />;
+    if (isAdminPage && user?.role !== "admin") return <Redirect to="/documents" />;
     return (
       <MainLayout activeId={docMatch?.id ?? null}>
         {(layout) => {
           if (docMatch) return <DocumentPage docId={docMatch.id} {...layout} />;
           if (isAdminTeams) return <AdminTeamsPage {...layout} />;
           if (isAdminUsers) return <AdminUsersPage {...layout} />;
+          if (isAdminFiles) return <AdminFilesPage {...layout} />;
           return <HomePage {...layout} />;
         }}
       </MainLayout>

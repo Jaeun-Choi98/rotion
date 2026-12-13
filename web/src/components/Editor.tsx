@@ -3,8 +3,14 @@ import "@blocknote/ariakit/style.css";
 import { filterSuggestionItems } from "@blocknote/core";
 import { ko } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/ariakit";
-import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
+import {
+  FilePanelController,
+  getDefaultReactSlashMenuItems,
+  SuggestionMenuController,
+  useCreateBlockNote,
+} from "@blocknote/react";
 import { useMemo } from "react";
+import { RotionFilePanel } from "./editor/FilePanel";
 import { mermaidSlashItem, schema, type RotionPartialBlock } from "./editor/schema";
 
 interface EditorProps {
@@ -12,6 +18,8 @@ interface EditorProps {
   initialContent: string;
   editable: boolean;
   onChange?: (content: string) => void;
+  /** 이미지/영상/파일 블록 업로드. 업로드된 파일의 URL 을 돌려준다. 없으면 업로드 탭이 표시되지 않는다. */
+  uploadFile?: (file: File) => Promise<string>;
 }
 
 function parseContent(content: string): RotionPartialBlock[] | undefined {
@@ -25,9 +33,9 @@ function parseContent(content: string): RotionPartialBlock[] | undefined {
 }
 
 /** 문서가 바뀌면 key 를 바꿔 다시 마운트해야 한다 (initialContent 는 최초 1회만 반영됨). */
-export function Editor({ initialContent, editable, onChange }: EditorProps) {
+export function Editor({ initialContent, editable, onChange, uploadFile }: EditorProps) {
   const blocks = useMemo(() => parseContent(initialContent), [initialContent]);
-  const editor = useCreateBlockNote({ schema, initialContent: blocks, dictionary: ko });
+  const editor = useCreateBlockNote({ schema, initialContent: blocks, dictionary: ko, uploadFile });
 
   return (
     <BlockNoteView
@@ -35,6 +43,7 @@ export function Editor({ initialContent, editable, onChange }: EditorProps) {
       editable={editable}
       theme="light"
       slashMenu={false}
+      filePanel={false}
       onChange={() => onChange?.(JSON.stringify(editor.document))}
     >
       <SuggestionMenuController
@@ -43,6 +52,7 @@ export function Editor({ initialContent, editable, onChange }: EditorProps) {
           filterSuggestionItems([...getDefaultReactSlashMenuItems(editor), mermaidSlashItem(editor)], query)
         }
       />
+      <FilePanelController filePanel={RotionFilePanel} />
     </BlockNoteView>
   );
 }

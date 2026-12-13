@@ -9,7 +9,7 @@ import { useWorkspace } from "../hooks/useWorkspace";
 import type { Workspace } from "../types/document";
 import { DocumentList } from "./DocumentTree";
 import { markdownToDocument } from "../utils/markdown";
-import { CheckIcon, ChevronsLeftIcon, LogoutIcon, PlusIcon, SearchIcon, TeamIcon, TrashIcon, UploadIcon, UserIcon } from "./icons";
+import { CheckIcon, ChevronsLeftIcon, FileIcon, LogoutIcon, PlusIcon, SearchIcon, TeamIcon, TrashIcon, UploadIcon, UserIcon } from "./icons";
 import { MenuItem, Popover } from "./Popover";
 import styles from "./Sidebar.module.css";
 import { TrashPanel } from "./TrashPanel";
@@ -172,6 +172,17 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
                 }}
               >
                 팀 관리
+              </MenuItem>
+            )}
+            {isAdmin && (
+              <MenuItem
+                icon={<FileIcon size={14} />}
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/admin/files");
+                }}
+              >
+                첨부 파일 정리
               </MenuItem>
             )}
             <MenuItem icon={<LogoutIcon size={14} />} onClick={logout}>

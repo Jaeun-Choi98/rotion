@@ -13,6 +13,7 @@ export const RESULT = {
   NOT_FOUND: 10,
   ARCHIVED_DOCUMENT: 11,
   VERSION_CONFLICT: 12,
+  FILE_TOO_LARGE: 13,
   INVALID_LOGIN: 100,
   DUPLICATE_USER: 102,
   DUPLICATE_TEAM: 103,
@@ -25,6 +26,7 @@ const MESSAGES: Record<number, string> = {
   [RESULT.NOT_FOUND]: "대상을 찾을 수 없습니다.",
   [RESULT.ARCHIVED_DOCUMENT]: "휴지통에 있는 문서는 수정할 수 없습니다.",
   [RESULT.VERSION_CONFLICT]: "다른 사용자가 먼저 수정했습니다.",
+  [RESULT.FILE_TOO_LARGE]: "파일이 너무 큽니다.",
   [RESULT.INVALID_LOGIN]: "아이디 또는 비밀번호가 올바르지 않습니다.",
   [RESULT.DUPLICATE_USER]: "이미 사용 중인 아이디입니다.",
   [RESULT.DUPLICATE_TEAM]: "이미 사용 중인 팀 이름입니다.",
@@ -50,6 +52,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  /** FormData 면 multipart 로 그대로 보내고, 그 외는 JSON 으로 보낸다 */
   body?: unknown;
   signal?: AbortSignal;
   /** true 면 401 이어도 로그인 화면으로 이동하지 않는다 (로그인/세션 확인/공개 문서 요청) */
@@ -65,8 +68,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method,
       signal,
       credentials: "same-origin",
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: body !== undefined && !(body instanceof FormData) ? { "Content-Type": "application/json" } : undefined,
+      body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;

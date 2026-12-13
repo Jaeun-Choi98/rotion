@@ -96,3 +96,28 @@ func (c *Controller) HandleDeleteTeam(ctx *gin.Context) {
 	}
 	ctx.JSON(http.StatusOK, response.SUCCESS)
 }
+
+// GET /api/admin/uploads/unused
+func (c *Controller) HandleListUnusedUploads(ctx *gin.Context) {
+	report, err := c.ApiService.ListUnusedUploads(principal(ctx))
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToUnusedUploadReportResponse(report)))
+}
+
+// POST /api/admin/uploads/cleanup
+func (c *Controller) HandleCleanupUploads(ctx *gin.Context) {
+	var req request.CleanupUploadsRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
+		return
+	}
+	count, size, err := c.ApiService.CleanupUploads(principal(ctx), req.IDs)
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.CleanupUploadsResponse{DeletedCount: count, DeletedSize: size}))
+}

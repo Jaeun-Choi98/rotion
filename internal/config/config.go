@@ -31,6 +31,10 @@ type Configuration struct {
 
 	// 파일 저장소 루트 경로
 	DataDir string
+	// 첨부 파일 1개 최대 크기(MB)
+	MaxUploadMB int
+	// 미사용 첨부 파일 정리 유예 시간. 업로드/문서 수정 후 이 시간이 지나야 정리 대상이 된다.
+	OrphanGraceHours int
 
 	// 인증
 	JwtSecret        string
@@ -76,6 +80,14 @@ func initConfig(cfgFile *ini.File) *Configuration {
 	config.DeployMode = cfgFile.Section("DEPLOY_STAGE").Key("MODE").MustInt(TEST)
 
 	config.DataDir = cfgFile.Section("STORAGE").Key("DATA_DIR").MustString("./data")
+	config.MaxUploadMB = cfgFile.Section("STORAGE").Key("MAX_UPLOAD_MB").MustInt(20)
+	if config.MaxUploadMB <= 0 {
+		config.MaxUploadMB = 20
+	}
+	config.OrphanGraceHours = cfgFile.Section("STORAGE").Key("ORPHAN_GRACE_HOURS").MustInt(24)
+	if config.OrphanGraceHours < 1 {
+		config.OrphanGraceHours = 1
+	}
 
 	config.JwtSecret = cfgFile.Section("AUTH").Key("JWT_SECRET").MustString("")
 	config.JwtExpireMinutes = cfgFile.Section("AUTH").Key("JWT_EXPIRE_MINUTES").MustInt(720)
