@@ -110,8 +110,10 @@ export interface ZipResult {
   blob: Blob;
   /** 압축 파일에 넣은 이미지 수 */
   images: number;
-  /** 받지 못해 링크로 남긴 이미지 수 */
-  failedImages: number;
+  /** 압축 파일에 넣은 영상/오디오/파일 첨부 수 */
+  files: number;
+  /** 받지 못해 링크로 남긴 첨부 수 */
+  failed: number;
 }
 
 const FILE_URL_PREFIX = "/api/files/";
@@ -128,29 +130,40 @@ function parseBlocks(contentJson: string): AnyBlock[] {
   }
 }
 
-/** Rotion 에 업로드된 이미지 블록 (url → 원래 파일 이름) */
-function uploadedImages(blocks: AnyBlock[], found = new Map<string, string>()): Map<string, string> {
+/** 첨부를 담는 블록 종류 (이미지/영상/오디오/파일) */
+const ATTACHMENT_BLOCKS = new Set(["image", "video", "audio", "file"]);
+
+interface FoundAttachment {
+  /** 블록에 기록된 원래 파일 이름 */
+  name: string;
+  isImage: boolean;
+}
+
+/** Rotion 에 업로드된 첨부 블록 (url → 이름/종류) */
+function uploadedAttachments(blocks: AnyBlock[], found = new Map<string, FoundAttachment>()): Map<string, FoundAttachment> {
   for (const b of blocks) {
     const url = b.props?.url;
-    if (b.type === "image" && typeof url === "string" && url.startsWith(FILE_URL_PREFIX) && !found.has(url)) {
-      found.set(url, typeof b.props?.name === "string" ? b.props.name : "");
+    if (ATTACHMENT_BLOCKS.has(b.type ?? "") && typeof url === "string" && url.startsWith(FILE_URL_PREFIX) && !found.has(url)) {
+      found.set(url, { name: typeof b.props?.name === "string" ? b.props.name : "", isImage: b.type === "image" });
     }
-    if (b.children?.length) uploadedImages(b.children, found);
+    if (b.children?.length) uploadedAttachments(b.children, found);
   }
   return found;
 }
 
-/** 페이지 본문에 업로드된 이미지가 있는지 (압축 파일로 내보낼지 판단) */
-export function hasUploadedImages(contentJson: string): boolean {
-  return uploadedImages(parseBlocks(contentJson)).size > 0;
+/** 페이지 본문에 업로드한 첨부(이미지/영상/오디오/파일)가 있는지 (압축 파일로 내보낼지 판단) */
+export function hasUploadedAttachments(contentJson: string): boolean {
+  return uploadedAttachments(parseBlocks(contentJson)).size > 0;
 }
 
-function rewriteImageUrls(blocks: AnyBlock[], map: Map<string, string>): AnyBlock[] {
+function rewriteAttachmentUrls(blocks: AnyBlock[], map: Map<string, string>): AnyBlock[] {
   return blocks.map((b) => {
     const url = b.props?.url;
     const next: AnyBlock = { ...b };
-    if (b.type === "image" && typeof url === "string" && map.has(url)) next.props = { ...b.props, url: map.get(url) };
-    if (b.children?.length) next.children = rewriteImageUrls(b.children, map);
+    if (ATTACHMENT_BLOCKS.has(b.type ?? "") && typeof url === "string" && map.has(url)) {
+      next.props = { ...b.props, url: map.get(url) };
+    }
+    if (b.children?.length) next.children = rewriteAttachmentUrls(b.children, map);
     return next;
   });
 }
@@ -191,20 +204,21 @@ function uniqueName(used: Set<string>, name: string): string {
 
 /**
  * 페이지 트리를 ZIP 으로 묶는다. 맨 위 페이지와 하위 페이지가 있는 페이지는 폴더가 되고 그 안에 자기 .md 와 하위 페이지가 들어간다.
- * 업로드된 이미지는 .md 옆의 "<이름>_files/" 폴더에 넣고 본문 링크를 상대 경로로 바꾼다.
+ * 업로드한 첨부(이미지/영상/오디오/파일)는 .md 옆의 "<이름>_files/" 폴더에 넣고 본문 링크를 상대 경로로 바꾼다.
  *   제목/제목.md, 제목/제목_files/그림.png, 제목/하위.md, 제목/하위_files/..., 제목/하위2/하위2.md ...
- * 같은 폴더에 이름이 겹치면 " (2)" 처럼 번호를 붙인다. 받지 못한 이미지는 원래 링크(/api/files/...)로 남긴다.
+ * 같은 폴더에 이름이 겹치면 " (2)" 처럼 번호를 붙인다. 받지 못한 첨부는 원래 링크(/api/files/...)로 남긴다.
  */
 export async function pagesToZip(root: ExportPage): Promise<ZipResult> {
   const { createZip } = await import("./zip");
   const encoder = new TextEncoder();
   const entries: { path: string; data: Uint8Array<ArrayBuffer> }[] = [];
   let images = 0;
-  let failedImages = 0;
+  let files = 0;
+  let failed = 0;
 
-  // 같은 이미지가 여러 페이지에 있어도 한 번만 받는다
+  // 같은 첨부가 여러 페이지에 있어도 한 번만 받는다
   const downloaded = new Map<string, Promise<{ data: Uint8Array<ArrayBuffer>; name: string } | null>>();
-  const fetchImage = (url: string) => {
+  const fetchAttachment = (url: string) => {
     let p = downloaded.get(url);
     if (!p) {
       p = fetch(url, { credentials: "same-origin" })
@@ -219,34 +233,35 @@ export async function pagesToZip(root: ExportPage): Promise<ZipResult> {
     return p;
   };
 
-  /** 페이지 하나를 .md 로 쓰고 이미지를 옆 폴더에 넣는다. used 는 그 폴더 안에서 이미 쓴 이름 */
+  /** 페이지 하나를 .md 로 쓰고 첨부를 옆 폴더에 넣는다. used 는 그 폴더 안에서 이미 쓴 이름 */
   const writePage = async (page: ExportPage, dir: string, mdName: string, used: Set<string>) => {
     let blocks = parseBlocks(page.content);
-    const found = uploadedImages(blocks);
+    const found = uploadedAttachments(blocks);
     if (found.size > 0) {
       const filesDir = uniqueName(used, `${mdName}_files`);
       const inFolder = new Set<string>();
       const map = new Map<string, string>();
-      for (const [url, blockName] of found) {
-        const got = await fetchImage(url);
+      for (const [url, att] of found) {
+        const got = await fetchAttachment(url);
         if (!got) {
-          failedImages++;
+          failed++;
           continue;
         }
         const id = url.slice(FILE_URL_PREFIX.length);
-        const fileName = uniqueName(inFolder, safeAttachmentName(blockName || got.name, id));
+        const fileName = uniqueName(inFolder, safeAttachmentName(att.name || got.name, id));
         entries.push({ path: `${dir}${filesDir}/${fileName}`, data: got.data });
         map.set(url, `${encodeURIComponent(filesDir)}/${encodeURIComponent(fileName)}`);
-        images++;
+        if (att.isImage) images++;
+        else files++;
       }
-      // 변환기가 이미지를 실제로 불러오지 않도록 변환 중에는 1px data: 이미지 자리표시자를 쓰고, 결과 문자열에서 바꾼다
+      // 변환기가 첨부를 실제로 불러오지 않도록 변환 중에는 1px data: 자리표시자를 쓰고, 결과 문자열에서 바꾼다
       const placeholders = new Map<string, string>();
       for (const [url, rel] of map) {
         const token = `${BLANK_GIF}#rotion-export-${placeholders.size}`;
         placeholders.set(token, rel);
         map.set(url, token);
       }
-      blocks = rewriteImageUrls(blocks, map);
+      blocks = rewriteAttachmentUrls(blocks, map);
       let markdown = documentToMarkdown(page.title, JSON.stringify(blocks));
       for (const [token, rel] of placeholders) markdown = markdown.split(token).join(rel);
       entries.push({ path: `${dir}${mdName}.md`, data: encoder.encode(markdown) });
@@ -272,5 +287,5 @@ export async function pagesToZip(root: ExportPage): Promise<ZipResult> {
   };
 
   await walk(root, "", new Set(), true);
-  return { blob: createZip(entries), images, failedImages };
+  return { blob: createZip(entries), images, files, failed };
 }

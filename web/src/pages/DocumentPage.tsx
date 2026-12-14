@@ -16,7 +16,7 @@ import {
   documentToMarkdown,
   downloadBlob,
   downloadMarkdown,
-  hasUploadedImages,
+  hasUploadedAttachments,
   pagesToZip,
   safeFileName,
   type ExportPage,
@@ -256,7 +256,7 @@ function DocumentPageInner({
   );
 
   // 화면의 최신 내용(저장 전 포함)을 .md 로 내려받는다
-  // 하위 페이지나 업로드한 이미지가 없으면 .md 하나, 있으면 함께 묶은 .zip 으로 내보낸다
+  // 하위 페이지나 업로드한 첨부(이미지/영상/오디오/파일)가 없으면 .md 하나, 있으면 함께 묶은 .zip 으로 내보낸다
   const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
     setMenuOpen(false);
@@ -264,7 +264,7 @@ function DocumentPageInner({
     setExporting(true);
     try {
       const children = await collectChildren(doc.workspaceId, docId);
-      if (children.length === 0 && !hasUploadedImages(latestContent.current)) {
+      if (children.length === 0 && !hasUploadedAttachments(latestContent.current)) {
         downloadMarkdown(title, documentToMarkdown(title, latestContent.current));
       } else {
         // 지금 페이지는 저장 전 내용까지 반영한다
@@ -273,9 +273,10 @@ function DocumentPageInner({
         const parts = [
           children.length > 0 ? `하위 페이지 ${countPages(children).toLocaleString()}개` : "",
           zip.images > 0 ? `이미지 ${zip.images.toLocaleString()}개` : "",
+          zip.files > 0 ? `첨부 파일 ${zip.files.toLocaleString()}개` : "",
         ].filter(Boolean);
         const failed =
-          zip.failedImages > 0 ? ` 이미지 ${zip.failedImages.toLocaleString()}개는 받지 못해 원래 링크로 남겼습니다.` : "";
+          zip.failed > 0 ? ` 첨부 ${zip.failed.toLocaleString()}개는 받지 못해 원래 링크로 남겼습니다.` : "";
         showToast(`${parts.join(", ")}를 포함해 압축 파일로 내보냈습니다.${failed}`);
       }
     } catch (err) {
