@@ -20,6 +20,17 @@
   resize: vertical;
 }
 
+.stage {
+  margin: 0 auto;
+}
+
+.divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--space-1);
+  background: var(--color-border);
+}
+
 .frame {
   display: block;
   border: 0;

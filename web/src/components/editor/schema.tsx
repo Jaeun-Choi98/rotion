@@ -39,6 +39,7 @@ const createEmbedBlock = createReactBlockSpec(
       src: { default: "" },
       height: { default: EMBED_DEFAULT_HEIGHT },
       zoom: { default: 0 }, // 0 = 영역 폭에 맞춤
+      device: { default: "desktop", values: ["desktop", "mobile"] as const },
     },
     content: "none",
   },
@@ -48,6 +49,7 @@ const createEmbedBlock = createReactBlockSpec(
         url={block.props.src}
         height={block.props.height}
         zoom={block.props.zoom}
+        device={block.props.device}
         editable={editor.isEditable}
         onChange={({ url, ...rest }) => editor.updateBlock(block, { props: url === undefined ? rest : { ...rest, src: url } })}
       />

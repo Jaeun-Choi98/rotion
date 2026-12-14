@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { FitIcon, HandIcon, MinusIcon, PlusIcon } from "../icons";
+import { FitIcon, HandIcon, MinusIcon, MonitorIcon, PhoneIcon, PlusIcon } from "../icons";
 import styles from "./EmbedBlock.module.css";
 
 export const EMBED_DEFAULT_HEIGHT = 480;
@@ -23,16 +23,19 @@ export function parseEmbedUrl(raw: string): { url: string } | { error: string } 
   return { url: u.href };
 }
 
+export type EmbedDevice = "desktop" | "mobile";
+
 interface EmbedViewProps {
   url: string;
   height: number;
   zoom: number;
+  device: EmbedDevice;
   editable: boolean;
-  onChange: (props: { url?: string; height?: number; zoom?: number }) => void;
+  onChange: (props: { url?: string; height?: number; zoom?: number; device?: EmbedDevice }) => void;
 }
 
 /** 다른 웹 페이지를 현재 페이지 안에 iframe 으로 보여주는 블록 */
-export function EmbedView({ url, height, zoom, editable, onChange }: EmbedViewProps) {
+export function EmbedView({ url, height, zoom, device, editable, onChange }: EmbedViewProps) {
   const [editing, setEditing] = useState(!url);
 
   if (!url || editing) {
@@ -49,7 +52,15 @@ export function EmbedView({ url, height, zoom, editable, onChange }: EmbedViewPr
     );
   }
   return (
-    <EmbedFrame url={url} height={height} zoom={zoom} editable={editable} onChange={onChange} onEdit={() => setEditing(true)} />
+    <EmbedFrame
+      url={url}
+      height={height}
+      zoom={zoom}
+      device={device}
+      editable={editable}
+      onChange={onChange}
+      onEdit={() => setEditing(true)}
+    />
   );
 }
 
@@ -120,24 +131,31 @@ interface EmbedFrameProps {
   url: string;
   height: number;
   zoom: number;
+  device: EmbedDevice;
   editable: boolean;
-  onChange: (props: { height?: number; zoom?: number }) => void;
+  onChange: (props: { height?: number; zoom?: number; device?: EmbedDevice }) => void;
   onEdit: () => void;
 }
 
-/** 사이트는 이 폭(PC 화면)으로 그린 뒤 배율을 적용한다. 좁은 영역에서 모바일 화면으로 바뀌거나 잘리는 것을 막는다. */
-const VIRTUAL_WIDTH = 1280;
+/**
+ * 사이트는 선택한 기기의 화면 폭으로 그린 뒤 배율을 적용한다.
+ * 영역 폭을 그대로 쓰면 PC 화면이 모바일 화면으로 바뀌거나 잘린다.
+ */
+const DEVICE_WIDTH: Record<EmbedDevice, number> = { desktop: 1280, mobile: 390 };
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2];
 
-function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }: EmbedFrameProps) {
+function EmbedFrame({ url, height, zoom: savedZoom, device: savedDevice, editable, onChange, onEdit }: EmbedFrameProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   // 0 이면 영역 폭에 맞춤. 읽기 전용이어도 보는 사람이 바꿔 볼 수 있다 (저장은 편집 가능할 때만).
   const [zoomSetting, setZoomSetting] = useState(savedZoom);
+  const [device, setDevice] = useState<EmbedDevice>(savedDevice === "mobile" ? "mobile" : "desktop");
   const [panMode, setPanMode] = useState(false);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   useEffect(() => setZoomSetting(savedZoom), [savedZoom]);
+  useEffect(() => setDevice(savedDevice === "mobile" ? "mobile" : "desktop"), [savedDevice]);
+  const virtualWidth = DEVICE_WIDTH[device];
 
   const host = (() => {
     try {
@@ -172,7 +190,7 @@ function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }
     };
   }, [editable]);
 
-  const fitZoom = box.w > 0 ? Math.min(1, box.w / VIRTUAL_WIDTH) : 0.5;
+  const fitZoom = box.w > 0 ? Math.min(1, box.w / virtualWidth) : 0.5;
   const zoom = zoomSetting > 0 ? zoomSetting : fitZoom;
   // 맞춤 배율일 때 영역을 꽉 채우는 가상 화면 높이. 확대하면 가로/세로로 넘쳐서 이동할 수 있다.
   const virtualHeight = Math.max(MIN_HEIGHT, box.h) / fitZoom;
@@ -180,6 +198,13 @@ function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }
   const applyZoom = (next: number) => {
     setZoomSetting(next);
     if (editable) onChange({ zoom: next });
+  };
+  // 기기를 바꾸면 배율은 맞춤으로 돌린다
+  const applyDevice = (next: EmbedDevice) => {
+    if (next === device) return;
+    setDevice(next);
+    setZoomSetting(0);
+    if (editable) onChange({ device: next, zoom: 0 });
   };
   const zoomBy = (dir: 1 | -1) => {
     const steps = dir > 0 ? ZOOM_STEPS.filter((z) => z > zoom + 0.001) : ZOOM_STEPS.filter((z) => z < zoom - 0.001).reverse();
@@ -210,7 +235,8 @@ function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }
           className={`${styles.frameBox} ${editable ? styles.resizable : ""}`}
           style={{ height: Math.max(MIN_HEIGHT, height) }}
         >
-          <div style={{ width: VIRTUAL_WIDTH * zoom, height: virtualHeight * zoom }}>
+          {/* 영역보다 좁으면(모바일, 축소) 가운데에 둔다 */}
+          <div className={styles.stage} style={{ width: virtualWidth * zoom, height: virtualHeight * zoom }}>
             <iframe
               className={styles.frame}
               src={url}
@@ -218,7 +244,7 @@ function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }
               loading="lazy"
               referrerPolicy="no-referrer"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              style={{ width: VIRTUAL_WIDTH, height: virtualHeight, transform: `scale(${zoom})` }}
+              style={{ width: virtualWidth, height: virtualHeight, transform: `scale(${zoom})` }}
             />
           </div>
         </div>
@@ -236,6 +262,27 @@ function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }
       </div>
       <div className={styles.caption}>
         <div className={styles.tools} role="toolbar" aria-label="임베드 보기 조절">
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => applyDevice("desktop")}
+            aria-pressed={device === "desktop"}
+            aria-label="PC 화면으로 보기"
+            title="PC 화면으로 보기 (1280px)"
+          >
+            <MonitorIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => applyDevice("mobile")}
+            aria-pressed={device === "mobile"}
+            aria-label="모바일 화면으로 보기"
+            title="모바일 화면으로 보기 (390px)"
+          >
+            <PhoneIcon size={14} />
+          </button>
+          <span className={styles.divider} aria-hidden="true" />
           <button type="button" className={styles.tool} onClick={() => zoomBy(-1)} disabled={zoom <= ZOOM_STEPS[0] + 0.001} aria-label="축소" title="축소">
             <MinusIcon size={14} />
           </button>
