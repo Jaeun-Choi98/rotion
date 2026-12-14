@@ -175,7 +175,13 @@ function EmbedFrame({ url, height, zoom: savedZoom, device: savedDevice, editabl
     if (!el) return;
     let timer = 0;
     const ro = new ResizeObserver(() => {
-      setBox({ w: el.clientWidth, h: el.clientHeight });
+      // 스크롤바가 생기고 사라져도 값이 바뀌지 않도록 테두리 안쪽의 바깥 크기를 쓴다.
+      // (clientWidth 를 쓰면 맞춤 배율 → 스크롤바 → 폭 감소 → 배율 변경이 반복된다)
+      const cs = getComputedStyle(el);
+      const bx = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+      const by = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+      const next = { w: Math.floor(el.offsetWidth - bx), h: Math.floor(el.offsetHeight - by) };
+      setBox((prev) => (prev.w === next.w && prev.h === next.h ? prev : next));
       if (!editable) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
@@ -194,6 +200,10 @@ function EmbedFrame({ url, height, zoom: savedZoom, device: savedDevice, editabl
   const zoom = zoomSetting > 0 ? zoomSetting : fitZoom;
   // 맞춤 배율일 때 영역을 꽉 채우는 가상 화면 높이. 확대하면 가로/세로로 넘쳐서 이동할 수 있다.
   const virtualHeight = Math.max(MIN_HEIGHT, box.h) / fitZoom;
+  // 맞춤 이하 배율이면 영역 안에 다 들어가므로 스크롤바를 두지 않는다 (소수점 오차로 1px 넘쳐도 스크롤바가 생기지 않게)
+  const fits = zoom <= fitZoom + 0.001;
+  const stageWidth = Math.floor(virtualWidth * zoom);
+  const stageHeight = Math.floor(virtualHeight * zoom);
 
   const applyZoom = (next: number) => {
     setZoomSetting(next);
@@ -233,10 +243,10 @@ function EmbedFrame({ url, height, zoom: savedZoom, device: savedDevice, editabl
         <div
           ref={boxRef}
           className={`${styles.frameBox} ${editable ? styles.resizable : ""}`}
-          style={{ height: Math.max(MIN_HEIGHT, height) }}
+          style={{ height: Math.max(MIN_HEIGHT, height), overflow: fits ? "hidden" : "auto" }}
         >
           {/* 영역보다 좁으면(모바일, 축소) 가운데에 둔다 */}
-          <div className={styles.stage} style={{ width: virtualWidth * zoom, height: virtualHeight * zoom }}>
+          <div className={styles.stage} style={{ width: stageWidth, height: stageHeight, overflow: "hidden" }}>
             <iframe
               className={styles.frame}
               src={url}
