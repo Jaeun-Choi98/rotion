@@ -302,3 +302,8 @@ button:disabled {
   font-size: var(--text-xs);
   color: var(--color-danger);
 }
+
+/* 임베드/다이어그램처럼 서식 버튼이 없는 블록을 선택했을 때 빈 도구 모음이 보이지 않게 한다 */
+.bn-formatting-toolbar:empty {
+  display: none;
+}

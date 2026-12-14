@@ -22,11 +22,30 @@ interface EditorProps {
   uploadFile?: (file: File) => Promise<string>;
 }
 
+interface StoredBlock {
+  type?: string;
+  props?: Record<string, unknown>;
+  children?: StoredBlock[];
+}
+
+/** 이전 버전에서 저장한 임베드 블록(props.url)을 props.src 로 옮긴다 */
+function migrateBlocks(blocks: StoredBlock[]) {
+  for (const b of blocks) {
+    if (b.type === "embed" && b.props && typeof b.props.url === "string" && !b.props.src) {
+      b.props.src = b.props.url;
+      delete b.props.url;
+    }
+    if (Array.isArray(b.children)) migrateBlocks(b.children);
+  }
+}
+
 function parseContent(content: string): RotionPartialBlock[] | undefined {
   if (!content) return undefined;
   try {
     const blocks = JSON.parse(content) as unknown;
-    return Array.isArray(blocks) && blocks.length > 0 ? (blocks as RotionPartialBlock[]) : undefined;
+    if (!Array.isArray(blocks) || blocks.length === 0) return undefined;
+    migrateBlocks(blocks as StoredBlock[]);
+    return blocks as RotionPartialBlock[];
   } catch {
     return undefined;
   }

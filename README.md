@@ -26,7 +26,7 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
   - 완료: 완료, 배포
   - 문제: 디버깅, 픽스, 핫픽스, 이슈, 블로커
   - 대기·중단: 대기, 보류, 취소, 드랍
-- Web page embed: `/임베드` (or `/embed`) → enter a URL to show that page inside the current page (iframe). Drag the bottom-right corner to change the height. Sites that forbid framing (`X-Frame-Options`, CSP `frame-ancestors`) stay blank; use "새 창에서 열기". Only http/https; Rotion's own pages are rejected. Exported to Markdown as a link.
+- Web page embed: `/임베드` (or `/embed`) → enter a URL to show that page inside the current page (iframe). The page is laid out at a 1280px desktop width and scaled to fit; use − / + to zoom (25–200%), the fit button to return to fit-width, and the hand button to drag-pan when zoomed in (turn it off to interact with the page). Zoom and height (drag the bottom-right corner) are saved with the page. Sites that forbid framing (`X-Frame-Options`, CSP `frame-ancestors`) stay blank; use "새 창에서 열기". Only http/https; Rotion's own pages are rejected. Exported to Markdown as a link.
 - Mermaid diagrams: insert with `/mermaid`, click a diagram to edit its code with a live preview. ```` ```mermaid ```` fenced blocks map to diagram blocks on import/export. Mermaid is bundled locally and lazy-loaded only when a diagram is shown (`securityLevel: strict`).
 
 ## Running

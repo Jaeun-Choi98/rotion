@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { FitIcon, HandIcon, MinusIcon, PlusIcon } from "../icons";
 import styles from "./EmbedBlock.module.css";
 
 export const EMBED_DEFAULT_HEIGHT = 480;
@@ -25,12 +26,13 @@ export function parseEmbedUrl(raw: string): { url: string } | { error: string } 
 interface EmbedViewProps {
   url: string;
   height: number;
+  zoom: number;
   editable: boolean;
-  onChange: (props: { url?: string; height?: number }) => void;
+  onChange: (props: { url?: string; height?: number; zoom?: number }) => void;
 }
 
 /** 다른 웹 페이지를 현재 페이지 안에 iframe 으로 보여주는 블록 */
-export function EmbedView({ url, height, editable, onChange }: EmbedViewProps) {
+export function EmbedView({ url, height, zoom, editable, onChange }: EmbedViewProps) {
   const [editing, setEditing] = useState(!url);
 
   if (!url || editing) {
@@ -46,7 +48,9 @@ export function EmbedView({ url, height, editable, onChange }: EmbedViewProps) {
       />
     );
   }
-  return <EmbedFrame url={url} height={height} editable={editable} onHeight={(h) => onChange({ height: h })} onEdit={() => setEditing(true)} />;
+  return (
+    <EmbedFrame url={url} height={height} zoom={zoom} editable={editable} onChange={onChange} onEdit={() => setEditing(true)} />
+  );
 }
 
 function EmbedForm({ initial, onSubmit, onCancel }: { initial: string; onSubmit: (url: string) => void; onCancel?: () => void }) {
@@ -115,13 +119,26 @@ function EmbedForm({ initial, onSubmit, onCancel }: { initial: string; onSubmit:
 interface EmbedFrameProps {
   url: string;
   height: number;
+  zoom: number;
   editable: boolean;
-  onHeight: (height: number) => void;
+  onChange: (props: { height?: number; zoom?: number }) => void;
   onEdit: () => void;
 }
 
-function EmbedFrame({ url, height, editable, onHeight, onEdit }: EmbedFrameProps) {
+/** 사이트는 이 폭(PC 화면)으로 그린 뒤 배율을 적용한다. 좁은 영역에서 모바일 화면으로 바뀌거나 잘리는 것을 막는다. */
+const VIRTUAL_WIDTH = 1280;
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2];
+
+function EmbedFrame({ url, height, zoom: savedZoom, editable, onChange, onEdit }: EmbedFrameProps) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  // 0 이면 영역 폭에 맞춤. 읽기 전용이어도 보는 사람이 바꿔 볼 수 있다 (저장은 편집 가능할 때만).
+  const [zoomSetting, setZoomSetting] = useState(savedZoom);
+  const [panMode, setPanMode] = useState(false);
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
+  useEffect(() => setZoomSetting(savedZoom), [savedZoom]);
+
   const host = (() => {
     try {
       return new URL(url).host;
@@ -130,42 +147,132 @@ function EmbedFrame({ url, height, editable, onHeight, onEdit }: EmbedFrameProps
     }
   })();
 
-  // 편집 가능할 때 아래쪽 모서리로 높이를 조절하면 저장한다
+  // 영역 크기를 추적하고, 편집 가능할 때 아래쪽 모서리로 바꾼 높이를 저장한다
+  const heightRef = useRef(height);
+  heightRef.current = height;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   useEffect(() => {
-    const box = boxRef.current;
-    if (!editable || !box) return;
+    const el = boxRef.current;
+    if (!el) return;
     let timer = 0;
     const ro = new ResizeObserver(() => {
+      setBox({ w: el.clientWidth, h: el.clientHeight });
+      if (!editable) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        const h = Math.round(box.getBoundingClientRect().height);
-        if (Math.abs(h - height) > 4) onHeight(h);
+        const h = Math.round(el.getBoundingClientRect().height);
+        if (Math.abs(h - heightRef.current) > 4) onChangeRef.current({ height: h });
       }, 400);
     });
-    ro.observe(box);
+    ro.observe(el);
     return () => {
       ro.disconnect();
       window.clearTimeout(timer);
     };
-  }, [editable, height, onHeight]);
+  }, [editable]);
+
+  const fitZoom = box.w > 0 ? Math.min(1, box.w / VIRTUAL_WIDTH) : 0.5;
+  const zoom = zoomSetting > 0 ? zoomSetting : fitZoom;
+  // 맞춤 배율일 때 영역을 꽉 채우는 가상 화면 높이. 확대하면 가로/세로로 넘쳐서 이동할 수 있다.
+  const virtualHeight = Math.max(MIN_HEIGHT, box.h) / fitZoom;
+
+  const applyZoom = (next: number) => {
+    setZoomSetting(next);
+    if (editable) onChange({ zoom: next });
+  };
+  const zoomBy = (dir: 1 | -1) => {
+    const steps = dir > 0 ? ZOOM_STEPS.filter((z) => z > zoom + 0.001) : ZOOM_STEPS.filter((z) => z < zoom - 0.001).reverse();
+    if (steps.length > 0) applyZoom(steps[0]);
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const el = boxRef.current;
+    if (!el) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const el = boxRef.current;
+    if (!el || !drag.current) return;
+    el.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
+    el.scrollTop = drag.current.top - (e.clientY - drag.current.y);
+  };
+  const endDrag = () => {
+    drag.current = null;
+  };
 
   return (
     <div className={styles.block} contentEditable={false}>
-      <div
-        ref={boxRef}
-        className={`${styles.frameBox} ${editable ? styles.resizable : ""}`}
-        style={{ height: Math.max(MIN_HEIGHT, height) }}
-      >
-        <iframe
-          className={styles.frame}
-          src={url}
-          title={`임베드된 웹 페이지: ${host}`}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
-        />
+      <div className={styles.viewport}>
+        <div
+          ref={boxRef}
+          className={`${styles.frameBox} ${editable ? styles.resizable : ""}`}
+          style={{ height: Math.max(MIN_HEIGHT, height) }}
+        >
+          <div style={{ width: VIRTUAL_WIDTH * zoom, height: virtualHeight * zoom }}>
+            <iframe
+              className={styles.frame}
+              src={url}
+              title={`임베드된 웹 페이지: ${host}`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
+              style={{ width: VIRTUAL_WIDTH, height: virtualHeight, transform: `scale(${zoom})` }}
+            />
+          </div>
+        </div>
+        {panMode && (
+          <div
+            className={styles.panLayer}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onWheel={(e) => boxRef.current?.scrollBy(e.deltaX, e.deltaY)}
+            aria-hidden="true"
+          />
+        )}
       </div>
       <div className={styles.caption}>
+        <div className={styles.tools} role="toolbar" aria-label="임베드 보기 조절">
+          <button type="button" className={styles.tool} onClick={() => zoomBy(-1)} disabled={zoom <= ZOOM_STEPS[0] + 0.001} aria-label="축소" title="축소">
+            <MinusIcon size={14} />
+          </button>
+          <span className={styles.zoomValue} aria-live="polite">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => zoomBy(1)}
+            disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1] - 0.001}
+            aria-label="확대"
+            title="확대"
+          >
+            <PlusIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => applyZoom(0)}
+            aria-pressed={zoomSetting === 0}
+            aria-label="폭에 맞춤"
+            title="폭에 맞춤"
+          >
+            <FitIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => setPanMode((v) => !v)}
+            aria-pressed={panMode}
+            aria-label="화면 이동 모드"
+            title={panMode ? "화면 이동 끄기 (페이지 조작)" : "화면 이동 (끌어서 보기)"}
+          >
+            <HandIcon size={14} />
+          </button>
+        </div>
         <span className="truncate" title={url}>
           {host}
         </span>

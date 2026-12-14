@@ -34,26 +34,29 @@ const createMermaidBlock = createReactBlockSpec(
 const createEmbedBlock = createReactBlockSpec(
   {
     type: "embed",
+    // "url" 속성이 있으면 BlockNote 가 파일 블록으로 보고 파일 도구 모음(교체/다운로드)을 띄우므로 src 를 쓴다
     propSchema: {
-      url: { default: "" },
+      src: { default: "" },
       height: { default: EMBED_DEFAULT_HEIGHT },
+      zoom: { default: 0 }, // 0 = 영역 폭에 맞춤
     },
     content: "none",
   },
   {
     render: ({ block, editor }) => (
       <EmbedView
-        url={block.props.url}
+        url={block.props.src}
         height={block.props.height}
+        zoom={block.props.zoom}
         editable={editor.isEditable}
-        onChange={(props) => editor.updateBlock(block, { props })}
+        onChange={({ url, ...rest }) => editor.updateBlock(block, { props: url === undefined ? rest : { ...rest, src: url } })}
       />
     ),
     // Markdown/HTML 내보내기에서는 링크로 남긴다
     toExternalHTML: ({ block }) =>
-      block.props.url ? (
+      block.props.src ? (
         <p>
-          <a href={block.props.url}>{block.props.url}</a>
+          <a href={block.props.src}>{block.props.src}</a>
         </p>
       ) : (
         <p />
