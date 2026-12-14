@@ -20,7 +20,13 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
 - Page copy/paste: sidebar page menu (`···`) → 복사, then 붙여넣기 next to "페이지" (paste at top level) or 하위 페이지로 붙여넣기 on another page. Ctrl/⌘+C and Ctrl/⌘+V also work while a page name in the tree has focus.
   - Copies the page and all subpages that are not in the trash; the top page gets a " (사본)" suffix. Copies are unpublished.
   - Can paste into any workspace you can access (personal ↔ team). Referenced attachments are copied too, so people in the target workspace can see them.
-- Status tags: insert with `/단계` (or `/status`) anywhere, including table cells. Click a tag to choose 대기 / 개발 / 테스트 / 완료 / 디버깅 (arrow keys + Enter, Esc to close). Exported to Markdown as plain text.
+- Status tags: insert with `/단계` (or `/status`) anywhere, including table cells. Click a tag to pick a value (arrow keys + Enter, Esc to close). Exported to Markdown as plain text. Values are grouped by color (edit `STATUS_GROUPS` in `web/src/components/editor/StatusChip.tsx`):
+  - 진행: 기획, 설계, 개발, 진행 중, 싱크, 팔로업
+  - 확인: 리뷰, 테스트, QA, 확인 필요
+  - 완료: 완료, 배포
+  - 문제: 디버깅, 픽스, 핫픽스, 이슈, 블로커
+  - 대기·중단: 대기, 보류, 취소, 드랍
+- Web page embed: `/임베드` (or `/embed`) → enter a URL to show that page inside the current page (iframe). Drag the bottom-right corner to change the height. Sites that forbid framing (`X-Frame-Options`, CSP `frame-ancestors`) stay blank; use "새 창에서 열기". Only http/https; Rotion's own pages are rejected. Exported to Markdown as a link.
 - Mermaid diagrams: insert with `/mermaid`, click a diagram to edit its code with a live preview. ```` ```mermaid ```` fenced blocks map to diagram blocks on import/export. Mermaid is bundled locally and lazy-loaded only when a diagram is shown (`securityLevel: strict`).
 
 ## Running

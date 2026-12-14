@@ -5,7 +5,8 @@ import {
   insertOrUpdateBlockForSlashMenu,
 } from "@blocknote/core";
 import { createReactBlockSpec, createReactInlineContentSpec, type DefaultReactSuggestionItem } from "@blocknote/react";
-import { DiagramIcon, TagIcon } from "../icons";
+import { DiagramIcon, GlobeIcon, TagIcon } from "../icons";
+import { EMBED_DEFAULT_HEIGHT, EmbedView } from "./EmbedBlock";
 import { MERMAID_SAMPLE, MermaidView } from "./MermaidBlock";
 import { DEFAULT_STATUS, StatusChip } from "./StatusChip";
 
@@ -26,6 +27,37 @@ const createMermaidBlock = createReactBlockSpec(
         onChange={(code) => editor.updateBlock(block, { props: { code } })}
       />
     ),
+  },
+);
+
+/** 웹 페이지 임베드 블록. 다른 사이트를 링크 이동 없이 현재 페이지 안에서 보여준다. */
+const createEmbedBlock = createReactBlockSpec(
+  {
+    type: "embed",
+    propSchema: {
+      url: { default: "" },
+      height: { default: EMBED_DEFAULT_HEIGHT },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => (
+      <EmbedView
+        url={block.props.url}
+        height={block.props.height}
+        editable={editor.isEditable}
+        onChange={(props) => editor.updateBlock(block, { props })}
+      />
+    ),
+    // Markdown/HTML 내보내기에서는 링크로 남긴다
+    toExternalHTML: ({ block }) =>
+      block.props.url ? (
+        <p>
+          <a href={block.props.url}>{block.props.url}</a>
+        </p>
+      ) : (
+        <p />
+      ),
   },
 );
 
@@ -55,6 +87,7 @@ export const schema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
     mermaid: createMermaidBlock(),
+    embed: createEmbedBlock(),
   },
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,
@@ -88,6 +121,19 @@ export function statusSlashItem(editor: RotionEditor): DefaultReactSuggestionIte
     icon: <TagIcon size={18} />,
     onItemClick: () => {
       editor.insertInlineContent([{ type: "status", props: { value: DEFAULT_STATUS } }, " "]);
+    },
+  };
+}
+
+export function embedSlashItem(editor: RotionEditor): DefaultReactSuggestionItem {
+  return {
+    title: "웹 페이지 임베드",
+    subtext: "주소를 넣어 다른 웹 페이지를 이 페이지 안에서 보기",
+    aliases: ["embed", "iframe", "url", "web", "임베드", "웹", "웹페이지", "링크"],
+    group: "기타",
+    icon: <GlobeIcon size={18} />,
+    onItemClick: () => {
+      insertOrUpdateBlockForSlashMenu(editor, { type: "embed" });
     },
   };
 }
