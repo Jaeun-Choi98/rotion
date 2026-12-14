@@ -7,6 +7,7 @@ import { ConfirmModal } from "../components/Modal";
 import { MenuItem, Popover } from "../components/Popover";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
+import { setActivePage } from "../hooks/usePageClipboard";
 import { useToast } from "../hooks/useToast";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { DocumentDetail, PageWidth } from "../types/document";
@@ -160,6 +161,13 @@ function DocumentPageInner({
       flush();
     };
   }, [flush]);
+
+  // 사이드바 "복사" 버튼이 지금 페이지를 복사할 수 있게 알린다 (휴지통 페이지는 복사 불가)
+  const activeDocId = doc && !doc.isArchived ? doc.id : null;
+  useEffect(() => {
+    setActivePage(activeDocId ? { id: activeDocId, title } : null);
+  }, [activeDocId, title]);
+  useEffect(() => () => setActivePage(null), []);
 
   const titleRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {

@@ -5,7 +5,14 @@ import { useAuth } from "../hooks/useAuth";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
 import { useToast } from "../hooks/useToast";
-import { usePastePage } from "../hooks/usePageClipboard";
+import {
+  copyPage,
+  dragState,
+  PAGE_DRAG_TYPE,
+  useActivePage,
+  useMovePage,
+  usePastePage,
+} from "../hooks/usePageClipboard";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { Workspace } from "../types/document";
 import { DocumentList } from "./DocumentTree";
@@ -13,6 +20,7 @@ import { markdownToDocument } from "../utils/markdown";
 import {
   CheckIcon,
   ChevronsLeftIcon,
+  CopyIcon,
   FileIcon,
   LogoutIcon,
   PasteIcon,
@@ -41,6 +49,36 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
   const { user, logout } = useAuth();
   const { workspaces, current, error: wsError, select, reload } = useWorkspace();
   const { copied, paste, pasting } = usePastePage();
+  const activePage = useActivePage();
+  const movePage = useMovePage();
+  const [rootDrop, setRootDrop] = useState(false);
+
+  const handleCopyActive = () => {
+    if (!activePage) return;
+    copyPage(activePage);
+    showToast(`"${displayTitle(activePage.title)}" 페이지를 복사했습니다. 붙여넣을 위치에서 붙여넣기를 선택하세요.`);
+  };
+
+  // 페이지 목록의 빈 곳이나 "페이지" 머리글에 놓으면 최상위로 옮긴다
+  const rootDropHandlers = {
+    onDragOver: (e: React.DragEvent) => {
+      const page = dragState.page;
+      if (!page || !e.dataTransfer.types.includes(PAGE_DRAG_TYPE) || page.parentId === "") return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setRootDrop(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRootDrop(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setRootDrop(false);
+      const page = dragState.page;
+      dragState.page = null;
+      if (page) void movePage(page, "");
+    },
+  };
   const { refresh } = useDocumentsRefresh();
   const { showToast } = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -244,8 +282,21 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
         />
       </div>
 
-      <div className={styles.sectionHeader}>
-        <span className={styles.sectionLabel}>페이지</span>
+      <div className={`${styles.sectionHeader} ${rootDrop ? styles.rootDrop : ""}`} {...rootDropHandlers}>
+        <span className={styles.sectionLabel}>{rootDrop ? "여기에 놓으면 최상위로 이동" : "페이지"}</span>
+        <span className={styles.sectionActions}>
+        {activePage && current && (
+          <button
+            type="button"
+            className={styles.pasteButton}
+            aria-label={`지금 페이지 "${displayTitle(activePage.title)}" 복사`}
+            title={`지금 페이지 "${displayTitle(activePage.title)}" 복사`}
+            onClick={handleCopyActive}
+          >
+            <CopyIcon size={12} />
+            복사
+          </button>
+        )}
         {copied && current && (
           <button
             type="button"
@@ -259,8 +310,9 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
             {pasting ? "붙여넣는 중..." : "붙여넣기"}
           </button>
         )}
+        </span>
       </div>
-      <nav className={styles.tree} aria-label="페이지 목록">
+      <nav className={`${styles.tree} ${rootDrop ? styles.rootDrop : ""}`} aria-label="페이지 목록" {...rootDropHandlers}>
         {body}
       </nav>
 

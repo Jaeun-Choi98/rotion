@@ -102,6 +102,21 @@ func (c *Controller) HandleArchiveDocument(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, response.SUCCESS)
 }
 
+// POST /api/documents/:id/move
+func (c *Controller) HandleMoveDocument(ctx *gin.Context) {
+	var req request.MoveDocumentRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
+		return
+	}
+	doc, err := c.ApiService.MoveDocument(principal(ctx), ctx.Param("id"), req.ParentID)
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToDocumentResponse(doc)))
+}
+
 // POST /api/documents/:id/copy
 func (c *Controller) HandleCopyDocument(ctx *gin.Context) {
 	var req request.CopyDocumentRequest

@@ -145,6 +145,29 @@
   background: var(--color-hover);
 }
 
+.itemDragging {
+  opacity: 0.5;
+}
+
+/* 끌어 놓을 대상 페이지 */
+.itemDropTarget,
+.itemDropTarget:hover {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  color: var(--color-text);
+}
+
+/* 최상위로 옮기기 (목록 빈 곳/머리글) */
+.rootDrop {
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.sectionActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .itemActive {
   background: var(--color-active);
   color: var(--color-text);

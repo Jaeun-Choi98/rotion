@@ -82,6 +82,7 @@ type APIServcieInterface interface {
 	CreateDocument(p Principal, workspaceID, title, parentID string) (entity.Document, error)
 	GetDocument(p Principal, docID string) (entity.Document, string, error)
 	UpdateDocument(p Principal, docID string, in UpdateDocumentInput) (entity.Document, error)
+	MoveDocument(p Principal, docID, parentID string) (entity.Document, error)
 	CopyDocument(p Principal, docID, targetWorkspaceID, targetParentID string) (entity.Document, error)
 	ArchiveDocument(p Principal, docID string) error
 	RestoreDocument(p Principal, docID string) error

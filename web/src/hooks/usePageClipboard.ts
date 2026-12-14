@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { errorMessage } from "../api/client";
-import { copyDocument } from "../api/documents";
+import { copyDocument, moveDocument } from "../api/documents";
 import { displayTitle } from "../utils/format";
 import { useDocumentsRefresh } from "./useDocumentsRefresh";
 import { navigate } from "./useRoute";
@@ -70,4 +70,55 @@ export function usePastePage() {
   );
 
   return { copied, paste, pasting };
+}
+
+/* ---------- 지금 열려 있는 페이지 (사이드바 "복사" 버튼용) ---------- */
+
+let activePage: CopiedPage | null = null;
+const activeListeners = new Set<() => void>();
+
+/** 문서 화면에서 열린 페이지와 제목을 알린다. 화면을 떠나면 null. */
+export function setActivePage(page: CopiedPage | null) {
+  if (activePage?.id === page?.id && activePage?.title === page?.title) return;
+  activePage = page;
+  activeListeners.forEach((l) => l());
+}
+
+export function useActivePage(): CopiedPage | null {
+  return useSyncExternalStore(
+    (l) => {
+      activeListeners.add(l);
+      return () => activeListeners.delete(l);
+    },
+    () => activePage,
+  );
+}
+
+/* ---------- 끌어서 옮기기 ---------- */
+
+/** 지금 끌고 있는 페이지. dragover 중에는 dataTransfer 값을 읽을 수 없어 따로 둔다. */
+export const dragState: { page: (CopiedPage & { parentId: string }) | null } = { page: null };
+export const PAGE_DRAG_TYPE = "application/x-rotion-page";
+
+/** 페이지를 parentId 아래(비면 최상위)로 옮긴다. 성공하면 true. */
+export function useMovePage() {
+  const { refresh } = useDocumentsRefresh();
+  const { showToast } = useToast();
+
+  return useCallback(
+    async (page: CopiedPage & { parentId: string }, parentId: string, parentTitle?: string): Promise<boolean> => {
+      if (page.id === parentId || page.parentId === parentId) return false;
+      try {
+        await moveDocument(page.id, parentId);
+        refresh();
+        const where = parentId ? `"${displayTitle(parentTitle ?? "")}" 아래로` : "최상위로";
+        showToast(`"${displayTitle(page.title)}" 페이지를 ${where} 옮겼습니다.`);
+        return true;
+      } catch (err) {
+        showToast(errorMessage(err), "error");
+        return false;
+      }
+    },
+    [refresh, showToast],
+  );
 }

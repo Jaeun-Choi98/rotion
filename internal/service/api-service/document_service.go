@@ -201,6 +201,44 @@ func (a *APIService) UpdateDocument(p service.Principal, docID string, in servic
 	return updated, err
 }
 
+// MoveDocument 는 문서(하위 문서 포함)를 같은 워크스페이스의 parentID 아래로 옮긴다. parentID 가 비면 최상위.
+// 자기 자신이나 자신의 하위 문서 아래로는 옮길 수 없다.
+func (a *APIService) MoveDocument(p service.Principal, docID, parentID string) (entity.Document, error) {
+	if docID == parentID {
+		return entity.Document{}, service.ErrInvalidInput
+	}
+	if _, err := a.authorizeDocument(p, docID); err != nil {
+		return entity.Document{}, err
+	}
+	var moved entity.Document
+	err := a.Dao.WriteDocuments(func(docs map[string]*entity.Document) (bool, error) {
+		d, ok := docs[docID]
+		if !ok {
+			return false, service.ErrNotFound
+		}
+		if d.IsArchived {
+			return false, service.ErrArchivedDocument
+		}
+		if d.ParentID == parentID {
+			moved = *d
+			return false, nil // 이미 그 자리에 있다
+		}
+		if err := checkPasteTarget(docs, d.WorkspaceID, parentID); err != nil {
+			return false, err
+		}
+		for _, id := range descendants(docs, docID) {
+			if id == parentID {
+				return false, service.ErrInvalidInput
+			}
+		}
+		d.ParentID = parentID
+		d.UpdatedAt = time.Now()
+		moved = *d
+		return true, nil
+	})
+	return moved, err
+}
+
 // ArchiveDocument 는 문서와 모든 하위 문서를 휴지통으로 보낸다.
 func (a *APIService) ArchiveDocument(p service.Principal, docID string) error {
 	if _, err := a.authorizeDocument(p, docID); err != nil {

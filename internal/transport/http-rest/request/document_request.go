@@ -16,6 +16,11 @@ type UpdateDocumentRequest struct {
 	BaseVersion *int64 `json:"baseVersion"`
 }
 
+// MoveDocumentRequest 는 옮길 부모 문서. parentId 가 비면 최상위. 같은 워크스페이스 안에서만 옮긴다.
+type MoveDocumentRequest struct {
+	ParentID string `json:"parentId"`
+}
+
 // CopyDocumentRequest 는 문서(하위 문서 포함)를 붙여넣을 위치. parentId 가 비면 최상위.
 type CopyDocumentRequest struct {
 	WorkspaceID string `json:"workspaceId" binding:"required"`

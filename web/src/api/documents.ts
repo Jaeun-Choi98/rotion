@@ -74,3 +74,8 @@ export function uploadFile(documentId: string, file: File) {
 export function copyDocument(id: string, workspaceId: string, parentId = "") {
   return request<DocumentMeta>(`/api/documents/${q(id)}/copy`, { method: "POST", body: { workspaceId, parentId } });
 }
+
+/** 문서(하위 문서 포함)를 같은 워크스페이스의 parentId 아래로 옮긴다 (parentId 가 비면 최상위). */
+export function moveDocument(id: string, parentId: string) {
+  return request<DocumentMeta>(`/api/documents/${q(id)}/move`, { method: "POST", body: { parentId } });
+}

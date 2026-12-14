@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { archiveDocument, createDocument, listChildren } from "../api/documents";
 import { errorMessage, isAbortError } from "../api/client";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
-import { copyPage, usePastePage } from "../hooks/usePageClipboard";
+import { copyPage, dragState, PAGE_DRAG_TYPE, useMovePage, usePastePage } from "../hooks/usePageClipboard";
 import { useToast } from "../hooks/useToast";
 import type { DocumentMeta } from "../types/document";
 import { displayTitle } from "../utils/format";
@@ -83,7 +83,60 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { copied, paste, pasting } = usePastePage();
+  const movePage = useMovePage();
+  const [dragging, setDragging] = useState(false);
+  const [dropOver, setDropOver] = useState(false);
+  const expandTimer = useRef(0);
   const active = doc.id === activeId;
+
+  /* 끌어서 옮기기: 다른 페이지 위에 놓으면 그 페이지의 하위로 들어간다 */
+  const handleDragStart = (e: React.DragEvent) => {
+    e.stopPropagation();
+    dragState.page = { id: doc.id, title: doc.title, parentId: doc.parentId };
+    e.dataTransfer.setData(PAGE_DRAG_TYPE, doc.id);
+    e.dataTransfer.effectAllowed = "move";
+    setDragging(true);
+  };
+  const handleDragEnd = () => {
+    dragState.page = null;
+    setDragging(false);
+  };
+  const clearDropOver = () => {
+    setDropOver(false);
+    window.clearTimeout(expandTimer.current);
+    expandTimer.current = 0;
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    const page = dragState.page;
+    if (!page || !e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
+    e.stopPropagation(); // 목록 빈 곳(최상위로 이동)으로 전달되지 않게
+    // 자기 자신, 지금 부모, 자기 하위 페이지 위에는 놓을 수 없다 (하위는 DOM 에서 끌고 있는 항목 안에 있다)
+    const insideDragged = (e.currentTarget as HTMLElement).closest(`[data-page-id="${CSS.escape(page.id)}"]`);
+    if (page.id === doc.id || page.parentId === doc.id || insideDragged) {
+      e.dataTransfer.dropEffect = "none";
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (!dropOver) setDropOver(true);
+    // 접힌 페이지 위에 잠시 머물면 펼쳐서 더 깊은 곳에도 놓을 수 있게 한다
+    if (!expanded && !expandTimer.current) {
+      expandTimer.current = window.setTimeout(() => setExpanded(true), 700);
+    }
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) clearDropOver();
+  };
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearDropOver();
+    const page = dragState.page;
+    dragState.page = null;
+    if (page && (await movePage(page, doc.id, doc.title))) setExpanded(true);
+  };
+  useEffect(() => () => window.clearTimeout(expandTimer.current), []);
+
 
   const handleCopy = () => {
     setMenuOpen(false);
@@ -139,11 +192,20 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
   };
 
   return (
-    <div role="treeitem" aria-expanded={expanded} aria-selected={active}>
+    <div role="treeitem" aria-expanded={expanded} aria-selected={active} data-page-id={doc.id}>
       <div
-        className={`${styles.item} ${active ? styles.itemActive : ""}`}
+        className={`${styles.item} ${active ? styles.itemActive : ""} ${dragging ? styles.itemDragging : ""} ${
+          dropOver ? styles.itemDropTarget : ""
+        }`}
         style={{ paddingLeft: `${level * 12 + 4}px` }}
         onClick={() => navigate(`/documents/${doc.id}`)}
+        draggable
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={(e) => void handleDrop(e)}
+        title="끌어서 다른 페이지 위에 놓으면 하위 페이지로 옮겨집니다"
       >
         <button
           type="button"
@@ -177,6 +239,7 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
             open={menuOpen}
             onClose={() => setMenuOpen(false)}
             placement="bottomStart"
+            portal
             trigger={
               <button
                 type="button"

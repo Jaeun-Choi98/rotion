@@ -55,6 +55,7 @@ func (c *Controller) RoutePath() {
 	docs.POST("", c.HandleCreateDocument)
 	docs.GET("/:id", c.HandleGetDocument)
 	docs.PATCH("/:id", c.HandleUpdateDocument)
+	docs.POST("/:id/move", c.HandleMoveDocument)
 	docs.POST("/:id/copy", c.HandleCopyDocument)
 	docs.POST("/:id/archive", c.HandleArchiveDocument)
 	docs.POST("/:id/restore", c.HandleRestoreDocument)
