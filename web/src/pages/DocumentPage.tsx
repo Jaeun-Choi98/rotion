@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, errorMessage, isAbortError, RESULT } from "../api/client";
-import { archiveDocument, getDocument, removeDocument, restoreDocument, type UpdateDocumentBody, updateDocument, uploadFile } from "../api/documents";
+import { archiveDocument, getDocument, listChildren, removeDocument, restoreDocument, type UpdateDocumentBody, updateDocument, uploadFile } from "../api/documents";
 import { Editor } from "../components/Editor";
 import { CheckIcon, CopyIcon, DownloadIcon, GlobeIcon, MenuIcon, MoreIcon, TrashIcon } from "../components/icons";
 import { ConfirmModal } from "../components/Modal";
@@ -12,7 +12,14 @@ import { useToast } from "../hooks/useToast";
 import { useWorkspace } from "../hooks/useWorkspace";
 import type { DocumentDetail, PageWidth } from "../types/document";
 import { displayTitle as toDisplayTitle, formatDateTime } from "../utils/format";
-import { documentToMarkdown, downloadMarkdown } from "../utils/markdown";
+import {
+  documentToMarkdown,
+  downloadBlob,
+  downloadMarkdown,
+  pagesToZip,
+  safeFileName,
+  type ExportPage,
+} from "../utils/markdown";
 import { PAGE_WIDTH_OPTIONS, pageWidthClass } from "../utils/pageWidth";
 import styles from "./DocumentPage.module.css";
 
@@ -248,12 +255,26 @@ function DocumentPageInner({
   );
 
   // 화면의 최신 내용(저장 전 포함)을 .md 로 내려받는다
-  const handleExport = () => {
+  // 하위 페이지가 없으면 .md 하나, 있으면 하위 페이지까지 묶은 .zip 으로 내보낸다
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
     setMenuOpen(false);
+    if (!doc || exporting) return;
+    setExporting(true);
     try {
-      downloadMarkdown(title, documentToMarkdown(title, latestContent.current));
-    } catch {
-      showToast("내보내지 못했습니다.", "error");
+      const children = await collectChildren(doc.workspaceId, docId);
+      if (children.length === 0) {
+        downloadMarkdown(title, documentToMarkdown(title, latestContent.current));
+      } else {
+        // 지금 페이지는 저장 전 내용까지 반영한다
+        const zip = await pagesToZip({ title, content: latestContent.current, children });
+        downloadBlob(`${safeFileName(title)}.zip`, zip);
+        showToast(`하위 페이지 ${countPages(children).toLocaleString()}개를 포함해 압축 파일로 내보냈습니다.`);
+      }
+    } catch (err) {
+      showToast(`내보내지 못했습니다. ${errorMessage(err)}`, "error");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -391,8 +412,8 @@ function DocumentPageInner({
                     ))}
                   </div>
                   <div className={styles.menuDivider} role="separator" />
-                  <MenuItem icon={<DownloadIcon size={14} />} onClick={handleExport}>
-                    Markdown으로 내보내기
+                  <MenuItem icon={<DownloadIcon size={14} />} onClick={() => void handleExport()}>
+                    {exporting ? "내보내는 중..." : "Markdown으로 내보내기"}
                   </MenuItem>
                   <MenuItem icon={<TrashIcon size={14} />} onClick={handleArchive}>
                     휴지통으로 이동
@@ -566,4 +587,19 @@ function PublishPanel({ docId, isPublished, onChange }: PublishPanelProps) {
       </button>
     </div>
   );
+}
+
+/** 휴지통이 아닌 하위 페이지를 사이드바와 같은 순서로 모두 불러온다 */
+async function collectChildren(workspaceId: string, parentId: string): Promise<ExportPage[]> {
+  const list = await listChildren(workspaceId, parentId);
+  const pages: ExportPage[] = [];
+  for (const meta of list) {
+    const [detail, children] = await Promise.all([getDocument(meta.id), collectChildren(workspaceId, meta.id)]);
+    pages.push({ title: detail.title, content: detail.content, children });
+  }
+  return pages;
+}
+
+function countPages(pages: ExportPage[]): number {
+  return pages.reduce((n, p) => n + 1 + countPages(p.children), 0);
 }

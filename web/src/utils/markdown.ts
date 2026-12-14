@@ -78,15 +78,65 @@ export function documentToMarkdown(title: string, contentJson: string): string {
   return `${heading}${body}`.trimEnd() + "\n";
 }
 
+/** 파일/폴더 이름으로 쓸 수 없는 문자를 바꾼다 */
+export function safeFileName(title: string): string {
+  return (title.trim() || "제목 없음").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/[. ]+$/, "").slice(0, 100) || "제목 없음";
+}
+
 /** 브라우저 다운로드 */
-export function downloadMarkdown(title: string, markdown: string) {
-  const safe = (title.trim() || "제목 없음").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 100);
-  const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+export function downloadBlob(fileName: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${safe}.md`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadMarkdown(title: string, markdown: string) {
+  downloadBlob(`${safeFileName(title)}.md`, new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+}
+
+export interface ExportPage {
+  title: string;
+  /** BlockNote 블록 JSON */
+  content: string;
+  children: ExportPage[];
+}
+
+/**
+ * 페이지 트리를 ZIP 으로 묶는다. 하위 페이지가 있는 페이지는 폴더가 되고 그 안에 자기 .md 와 하위 페이지가 들어간다.
+ *   제목/제목.md, 제목/하위.md, 제목/하위2/하위2.md, 제목/하위2/손자.md ...
+ * 같은 폴더에 이름이 겹치면 " (2)" 처럼 번호를 붙인다.
+ */
+export async function pagesToZip(root: ExportPage): Promise<Blob> {
+  const { createZip } = await import("./zip");
+  const encoder = new TextEncoder();
+  const entries: { path: string; data: Uint8Array<ArrayBuffer> }[] = [];
+
+  const unique = (used: Set<string>, base: string) => {
+    let name = base;
+    for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} (${i})`;
+    used.add(name.toLowerCase());
+    return name;
+  };
+
+  const walk = (page: ExportPage, dir: string, used: Set<string>) => {
+    const name = unique(used, safeFileName(page.title));
+    const data = encoder.encode(documentToMarkdown(page.title, page.content));
+    if (page.children.length === 0) {
+      entries.push({ path: `${dir}${name}.md`, data });
+      return;
+    }
+    const folder = `${dir}${name}/`;
+    entries.push({ path: `${folder}${name}.md`, data });
+    // 폴더 안에서는 자기 .md 이름을 먼저 차지해 하위 페이지와 겹치지 않게 한다
+    const childNames = new Set<string>([name.toLowerCase()]);
+    for (const child of page.children) walk(child, folder, childNames);
+  };
+
+  walk(root, "", new Set());
+  return createZip(entries);
 }
