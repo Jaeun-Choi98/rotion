@@ -33,5 +33,7 @@
   /* 레이아웃 */
   --sidebar-width: 240px;
   --content-width: 760px;
+  --content-width-narrow: 600px;
+  --content-width-wide: 1100px;
   --editor-inline-padding: 54px; /* BlockNote 사이드 메뉴 여백과 맞춤 */
 }

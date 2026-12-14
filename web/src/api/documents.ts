@@ -1,4 +1,4 @@
-import type { DocumentDetail, DocumentMeta } from "../types/document";
+import type { DocumentDetail, DocumentMeta, PageWidth } from "../types/document";
 import { request } from "./client";
 
 const q = encodeURIComponent;
@@ -27,6 +27,7 @@ export interface UpdateDocumentBody {
   title?: string;
   content?: string;
   isPublished?: boolean;
+  width?: PageWidth;
   /** 제목/본문 수정 시 기준 버전. 생략하면 충돌 검사 없이 덮어쓴다. */
   baseVersion?: number;
 }

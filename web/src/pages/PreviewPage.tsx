@@ -4,6 +4,7 @@ import { getPublishedDocument } from "../api/documents";
 import { Editor } from "../components/Editor";
 import type { DocumentDetail } from "../types/document";
 import { displayTitle } from "../utils/format";
+import { pageWidthClass } from "../utils/pageWidth";
 import styles from "./DocumentPage.module.css";
 
 /** 게시된 문서를 로그인 없이 읽기 전용으로 보여준다. */
@@ -42,7 +43,7 @@ export function PreviewPage({ docId }: { docId: string }) {
   if (!doc) return <div className="state-message">불러오는 중...</div>;
 
   return (
-    <main className={styles.content}>
+    <main className={`${styles.content} ${pageWidthClass(styles, doc.width)}`}>
       <h1 className={styles.title}>{displayTitle(doc.title)}</h1>
       <Editor initialContent={doc.content} editable={false} />
     </main>

@@ -22,16 +22,18 @@ type Team struct {
 
 // Document 는 문서 메타데이터. 본문(content)은 크기가 커서 별도 파일에 저장한다.
 type Document struct {
-	ID          string    `json:"id"`
-	WorkspaceID string    `json:"workspaceId"` // "user:{userId}" 또는 "team:{teamId}"
-	CreatedBy   string    `json:"createdBy"`
-	Title       string    `json:"title"`
-	ParentID    string    `json:"parentId"` // 빈 문자열이면 최상위
-	IsArchived  bool      `json:"isArchived"`
-	IsPublished bool      `json:"isPublished"`
-	Version     int64     `json:"version"` // 제목/본문이 바뀔 때마다 증가 (동시 편집 충돌 감지용)
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"` // "user:{userId}" 또는 "team:{teamId}"
+	CreatedBy   string `json:"createdBy"`
+	Title       string `json:"title"`
+	ParentID    string `json:"parentId"` // 빈 문자열이면 최상위
+	IsArchived  bool   `json:"isArchived"`
+	IsPublished bool   `json:"isPublished"`
+	// 본문 폭: "narrow" | "wide" | "full". 빈 문자열이면 기본 폭.
+	Width     string    `json:"width,omitempty"`
+	Version   int64     `json:"version"` // 제목/본문이 바뀔 때마다 증가 (동시 편집 충돌 감지용)
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 
 	// 워크스페이스 도입 전 데이터의 소유자. 기동 시 WorkspaceID 로 옮긴 뒤 비운다.
 	LegacyUserID string `json:"userId,omitempty"`

@@ -59,6 +59,7 @@ type UpdateDocumentInput struct {
 	Title       *string
 	Content     *string
 	IsPublished *bool
+	Width       *string
 	// 제목/본문 수정 시 클라이언트가 알고 있는 버전. 서버 버전과 다르면 ErrVersionConflict. nil 이면 검사하지 않는다(덮어쓰기).
 	BaseVersion *int64
 }

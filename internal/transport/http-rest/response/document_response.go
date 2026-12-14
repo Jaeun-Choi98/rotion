@@ -34,6 +34,7 @@ type DocumentResponse struct {
 	ParentID    string    `json:"parentId"`
 	IsArchived  bool      `json:"isArchived"`
 	IsPublished bool      `json:"isPublished"`
+	Width       string    `json:"width"`
 	Version     int64     `json:"version"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
@@ -83,6 +84,7 @@ func ToDocumentResponse(d entity.Document) DocumentResponse {
 		ParentID:    d.ParentID,
 		IsArchived:  d.IsArchived,
 		IsPublished: d.IsPublished,
+		Width:       d.Width,
 		Version:     d.Version,
 		CreatedAt:   d.CreatedAt,
 		UpdatedAt:   d.UpdatedAt,

@@ -83,6 +83,7 @@ func (c *Controller) HandleUpdateDocument(ctx *gin.Context) {
 		Title:       req.Title,
 		Content:     req.Content,
 		IsPublished: req.IsPublished,
+		Width:       req.Width,
 		BaseVersion: req.BaseVersion,
 	})
 	if err != nil {

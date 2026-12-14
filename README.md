@@ -17,6 +17,7 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
   - Import: sidebar → 가져오기. Select one or more `.md` files (max 2MB each); each becomes a new page in the current workspace. A leading `# heading` becomes the page title, otherwise the file name.
   - Export: page menu (`···`) → Markdown으로 내보내기. Downloads the current page (not subpages) as `<title>.md`.
   - Conversion uses BlockNote's built-in converter and is lossy: text color/background, alignment and toggles are dropped on export; footnotes, math and raw HTML are dropped on import.
+- Page width: page menu (`···`) → 페이지 폭 → 좁게 (600px) / 기본 (760px) / 넓게 (1100px) / 전체 (window width). Saved per page (shared with team members and the public page). Widths are tokens in `web/src/styles/tokens.css`.
 - Page copy/paste: sidebar page menu (`···`) → 복사, then 붙여넣기 next to "페이지" (paste at top level) or 하위 페이지로 붙여넣기 on another page. Ctrl/⌘+C and Ctrl/⌘+V also work while a page name in the tree has focus.
   - Copies the page and all subpages that are not in the trash; the top page gets a " (사본)" suffix. Copies are unpublished.
   - Can paste into any workspace you can access (personal ↔ team). Referenced attachments are copied too, so people in the target workspace can see them.
@@ -103,7 +104,7 @@ Documents created before workspaces existed are moved to their owner's personal 
 | GET | /api/documents/search?workspaceId=&q= | Search titles |
 | GET | /api/documents/trash?workspaceId= | Trash |
 | POST | /api/documents | Create (`workspaceId` required) |
-| GET / PATCH / DELETE | /api/documents/:id | Get / update (title, content, isPublished, `baseVersion` → 409 on conflict) / delete permanently (trashed pages only) |
+| GET / PATCH / DELETE | /api/documents/:id | Get / update (title, content, isPublished, width `""`/`narrow`/`wide`/`full`, `baseVersion` → 409 on conflict) / delete permanently (trashed pages only) |
 | POST | /api/documents/:id/copy | Copy page + subpages to `{workspaceId, parentId}` (`parentId` empty → top level) |
 | POST | /api/documents/:id/archive, /restore | Move to trash / restore |
 | GET | /api/public/documents/:id | Published page (no auth) |

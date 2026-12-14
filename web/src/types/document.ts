@@ -12,6 +12,9 @@ export interface Workspace {
   name: string;
 }
 
+/** 본문 폭. "" 은 기본 폭 */
+export type PageWidth = "" | "narrow" | "wide" | "full";
+
 export interface DocumentMeta {
   id: string;
   workspaceId: string;
@@ -19,6 +22,7 @@ export interface DocumentMeta {
   parentId: string; // "" 이면 최상위
   isArchived: boolean;
   isPublished: boolean;
+  width: PageWidth;
   version: number; // 제목/본문 수정마다 증가 (충돌 감지)
   createdAt: string;
   updatedAt: string;

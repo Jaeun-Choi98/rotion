@@ -124,6 +124,7 @@ func (a *APIService) snapshotForCopy(p service.Principal, docID, workspaceID, pa
 				CreatedBy:   p.ID,
 				Title:       title,
 				ParentID:    newParent,
+				Width:       src.Width,
 				Version:     1,
 				CreatedAt:   at,
 				UpdatedAt:   at,

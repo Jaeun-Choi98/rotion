@@ -49,6 +49,67 @@
   padding: var(--space-8) 0 30vh;
 }
 
+/* 페이지 폭 (페이지 메뉴에서 선택) */
+.widthNarrow {
+  max-width: var(--content-width-narrow);
+}
+
+.widthWide {
+  max-width: var(--content-width-wide);
+}
+
+.widthFull {
+  max-width: none;
+  padding-left: var(--space-6);
+  padding-right: var(--space-6);
+}
+
+.menuSection {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.widthOptions {
+  display: flex;
+  gap: 2px;
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.widthOption {
+  flex: 1;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.widthOption:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.widthOption[aria-checked="true"] {
+  background: var(--color-active);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.widthOption:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.menuDivider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
 .title {
   display: block;
   width: 100%;

@@ -154,6 +154,9 @@ func (a *APIService) UpdateDocument(p service.Principal, docID string, in servic
 	if in.Content != nil && len(*in.Content) > maxContentBytes {
 		return entity.Document{}, service.ErrInvalidInput
 	}
+	if in.Width != nil && !validWidth(*in.Width) {
+		return entity.Document{}, service.ErrInvalidInput
+	}
 	if _, err := a.authorizeDocument(p, docID); err != nil {
 		return entity.Document{}, err
 	}
@@ -183,6 +186,10 @@ func (a *APIService) UpdateDocument(p service.Principal, docID string, in servic
 		}
 		if in.IsPublished != nil {
 			d.IsPublished = *in.IsPublished
+		}
+		// 폭은 게시 설정처럼 보기 설정이라 버전(충돌 감지)에 포함하지 않는다
+		if in.Width != nil {
+			d.Width = *in.Width
 		}
 		if editsBody {
 			d.Version++
@@ -314,6 +321,15 @@ func descendants(docs map[string]*entity.Document, rootID string) []string {
 // 제목은 비워둘 수 있다. 빈 제목은 화면에서 "제목 없음"으로 표시한다.
 func normalizeTitle(title string) string {
 	return strings.TrimSpace(title)
+}
+
+// validWidth 는 페이지 폭 값 확인. 빈 문자열은 기본 폭.
+func validWidth(w string) bool {
+	switch w {
+	case "", "narrow", "wide", "full":
+		return true
+	}
+	return false
 }
 
 func sortByUpdatedDesc(list []entity.Document) {

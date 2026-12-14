@@ -9,9 +9,10 @@ import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
 import { navigate } from "../hooks/useRoute";
 import { useToast } from "../hooks/useToast";
 import { useWorkspace } from "../hooks/useWorkspace";
-import type { DocumentDetail } from "../types/document";
+import type { DocumentDetail, PageWidth } from "../types/document";
 import { displayTitle as toDisplayTitle, formatDateTime } from "../utils/format";
 import { documentToMarkdown, downloadMarkdown } from "../utils/markdown";
+import { PAGE_WIDTH_OPTIONS, pageWidthClass } from "../utils/pageWidth";
 import styles from "./DocumentPage.module.css";
 
 const SAVE_DELAY = 500;
@@ -92,7 +93,9 @@ function DocumentPageInner({
     const ctrl = new AbortController();
     getDocument(docId, ctrl.signal)
       .then((d) =>
-        setDoc((prev) => (prev ? { ...prev, isArchived: d.isArchived, isPublished: d.isPublished } : prev)),
+        setDoc((prev) =>
+          prev ? { ...prev, isArchived: d.isArchived, isPublished: d.isPublished, width: d.width } : prev,
+        ),
       )
       .catch((err) => {
         if (isAbortError(err)) return;
@@ -202,6 +205,23 @@ function DocumentPageInner({
       showToast("휴지통으로 이동했습니다.");
     } catch (err) {
       showToast(errorMessage(err), "error");
+    }
+  };
+
+  // 본문 폭 변경. 바로 화면에 반영하고 실패하면 되돌린다.
+  const [savingWidth, setSavingWidth] = useState(false);
+  const handleWidth = async (width: PageWidth) => {
+    if (!doc || doc.width === width || savingWidth) return;
+    const before = doc.width;
+    setDoc((prev) => (prev ? { ...prev, width } : prev));
+    setSavingWidth(true);
+    try {
+      await updateDocument(docId, { width });
+    } catch (err) {
+      setDoc((prev) => (prev ? { ...prev, width: before } : prev));
+      showToast(errorMessage(err), "error");
+    } finally {
+      setSavingWidth(false);
     }
   };
 
@@ -344,6 +364,25 @@ function DocumentPageInner({
                 }
               >
                 <div role="menu">
+                  <div className={styles.menuSection} id="page-width-label">
+                    페이지 폭
+                  </div>
+                  <div className={styles.widthOptions} role="group" aria-labelledby="page-width-label">
+                    {PAGE_WIDTH_OPTIONS.map((o) => (
+                      <button
+                        key={o.label}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={(doc.width ?? "") === o.value}
+                        className={styles.widthOption}
+                        disabled={savingWidth || doc.isArchived}
+                        onClick={() => void handleWidth(o.value)}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className={styles.menuDivider} role="separator" />
                   <MenuItem icon={<DownloadIcon size={14} />} onClick={handleExport}>
                     Markdown으로 내보내기
                   </MenuItem>
@@ -381,7 +420,7 @@ function DocumentPageInner({
         </div>
       )}
 
-      <div className={styles.content}>
+      <div className={`${styles.content} ${pageWidthClass(styles, doc.width)}`}>
         <textarea
           ref={titleRef}
           className={styles.title}
