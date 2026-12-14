@@ -106,37 +106,171 @@ export interface ExportPage {
   children: ExportPage[];
 }
 
+export interface ZipResult {
+  blob: Blob;
+  /** 압축 파일에 넣은 이미지 수 */
+  images: number;
+  /** 받지 못해 링크로 남긴 이미지 수 */
+  failedImages: number;
+}
+
+const FILE_URL_PREFIX = "/api/files/";
+const BLANK_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+type AnyBlock = { type?: string; props?: Record<string, unknown>; children?: AnyBlock[] };
+
+function parseBlocks(contentJson: string): AnyBlock[] {
+  try {
+    const parsed = JSON.parse(contentJson || "[]") as unknown;
+    return Array.isArray(parsed) ? (parsed as AnyBlock[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Rotion 에 업로드된 이미지 블록 (url → 원래 파일 이름) */
+function uploadedImages(blocks: AnyBlock[], found = new Map<string, string>()): Map<string, string> {
+  for (const b of blocks) {
+    const url = b.props?.url;
+    if (b.type === "image" && typeof url === "string" && url.startsWith(FILE_URL_PREFIX) && !found.has(url)) {
+      found.set(url, typeof b.props?.name === "string" ? b.props.name : "");
+    }
+    if (b.children?.length) uploadedImages(b.children, found);
+  }
+  return found;
+}
+
+/** 페이지 본문에 업로드된 이미지가 있는지 (압축 파일로 내보낼지 판단) */
+export function hasUploadedImages(contentJson: string): boolean {
+  return uploadedImages(parseBlocks(contentJson)).size > 0;
+}
+
+function rewriteImageUrls(blocks: AnyBlock[], map: Map<string, string>): AnyBlock[] {
+  return blocks.map((b) => {
+    const url = b.props?.url;
+    const next: AnyBlock = { ...b };
+    if (b.type === "image" && typeof url === "string" && map.has(url)) next.props = { ...b.props, url: map.get(url) };
+    if (b.children?.length) next.children = rewriteImageUrls(b.children, map);
+    return next;
+  });
+}
+
+/** Content-Disposition 의 파일 이름 (filename*=UTF-8''... 우선) */
+function dispositionName(header: string | null): string {
+  if (!header) return "";
+  const star = /filename\*=(?:UTF-8|utf-8)''([^;]+)/.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      /* 아래로 */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/.exec(header);
+  return plain ? plain[1].trim() : "";
+}
+
+/** 확장자를 살려서 파일 이름을 정리한다 */
+function safeAttachmentName(name: string, fallback: string): string {
+  const m = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(name.trim());
+  const base = (m?.[1] ?? "").trim();
+  const ext = m?.[2] ?? "";
+  return `${safeFileName(base || fallback).slice(0, 80)}${ext.toLowerCase()}`;
+}
+
+/** 같은 폴더 안에서 겹치지 않는 이름 ("a.png" → "a (2).png") */
+function uniqueName(used: Set<string>, name: string): string {
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  let candidate = name;
+  for (let i = 2; used.has(candidate.toLowerCase()); i++) candidate = `${base} (${i})${ext}`;
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
 /**
- * 페이지 트리를 ZIP 으로 묶는다. 하위 페이지가 있는 페이지는 폴더가 되고 그 안에 자기 .md 와 하위 페이지가 들어간다.
- *   제목/제목.md, 제목/하위.md, 제목/하위2/하위2.md, 제목/하위2/손자.md ...
- * 같은 폴더에 이름이 겹치면 " (2)" 처럼 번호를 붙인다.
+ * 페이지 트리를 ZIP 으로 묶는다. 맨 위 페이지와 하위 페이지가 있는 페이지는 폴더가 되고 그 안에 자기 .md 와 하위 페이지가 들어간다.
+ * 업로드된 이미지는 .md 옆의 "<이름>_files/" 폴더에 넣고 본문 링크를 상대 경로로 바꾼다.
+ *   제목/제목.md, 제목/제목_files/그림.png, 제목/하위.md, 제목/하위_files/..., 제목/하위2/하위2.md ...
+ * 같은 폴더에 이름이 겹치면 " (2)" 처럼 번호를 붙인다. 받지 못한 이미지는 원래 링크(/api/files/...)로 남긴다.
  */
-export async function pagesToZip(root: ExportPage): Promise<Blob> {
+export async function pagesToZip(root: ExportPage): Promise<ZipResult> {
   const { createZip } = await import("./zip");
   const encoder = new TextEncoder();
   const entries: { path: string; data: Uint8Array<ArrayBuffer> }[] = [];
+  let images = 0;
+  let failedImages = 0;
 
-  const unique = (used: Set<string>, base: string) => {
-    let name = base;
-    for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} (${i})`;
-    used.add(name.toLowerCase());
-    return name;
+  // 같은 이미지가 여러 페이지에 있어도 한 번만 받는다
+  const downloaded = new Map<string, Promise<{ data: Uint8Array<ArrayBuffer>; name: string } | null>>();
+  const fetchImage = (url: string) => {
+    let p = downloaded.get(url);
+    if (!p) {
+      p = fetch(url, { credentials: "same-origin" })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = new Uint8Array(await res.arrayBuffer());
+          return { data, name: dispositionName(res.headers.get("Content-Disposition")) };
+        })
+        .catch(() => null);
+      downloaded.set(url, p);
+    }
+    return p;
   };
 
-  const walk = (page: ExportPage, dir: string, used: Set<string>) => {
-    const name = unique(used, safeFileName(page.title));
-    const data = encoder.encode(documentToMarkdown(page.title, page.content));
-    if (page.children.length === 0) {
-      entries.push({ path: `${dir}${name}.md`, data });
+  /** 페이지 하나를 .md 로 쓰고 이미지를 옆 폴더에 넣는다. used 는 그 폴더 안에서 이미 쓴 이름 */
+  const writePage = async (page: ExportPage, dir: string, mdName: string, used: Set<string>) => {
+    let blocks = parseBlocks(page.content);
+    const found = uploadedImages(blocks);
+    if (found.size > 0) {
+      const filesDir = uniqueName(used, `${mdName}_files`);
+      const inFolder = new Set<string>();
+      const map = new Map<string, string>();
+      for (const [url, blockName] of found) {
+        const got = await fetchImage(url);
+        if (!got) {
+          failedImages++;
+          continue;
+        }
+        const id = url.slice(FILE_URL_PREFIX.length);
+        const fileName = uniqueName(inFolder, safeAttachmentName(blockName || got.name, id));
+        entries.push({ path: `${dir}${filesDir}/${fileName}`, data: got.data });
+        map.set(url, `${encodeURIComponent(filesDir)}/${encodeURIComponent(fileName)}`);
+        images++;
+      }
+      // 변환기가 이미지를 실제로 불러오지 않도록 변환 중에는 1px data: 이미지 자리표시자를 쓰고, 결과 문자열에서 바꾼다
+      const placeholders = new Map<string, string>();
+      for (const [url, rel] of map) {
+        const token = `${BLANK_GIF}#rotion-export-${placeholders.size}`;
+        placeholders.set(token, rel);
+        map.set(url, token);
+      }
+      blocks = rewriteImageUrls(blocks, map);
+      let markdown = documentToMarkdown(page.title, JSON.stringify(blocks));
+      for (const [token, rel] of placeholders) markdown = markdown.split(token).join(rel);
+      entries.push({ path: `${dir}${mdName}.md`, data: encoder.encode(markdown) });
+      return;
+    }
+    entries.push({
+      path: `${dir}${mdName}.md`,
+      data: encoder.encode(documentToMarkdown(page.title, JSON.stringify(blocks))),
+    });
+  };
+
+  const walk = async (page: ExportPage, dir: string, used: Set<string>, forceFolder: boolean) => {
+    const name = uniqueName(used, safeFileName(page.title));
+    if (page.children.length === 0 && !forceFolder) {
+      await writePage(page, dir, name, used);
       return;
     }
     const folder = `${dir}${name}/`;
-    entries.push({ path: `${folder}${name}.md`, data });
     // 폴더 안에서는 자기 .md 이름을 먼저 차지해 하위 페이지와 겹치지 않게 한다
-    const childNames = new Set<string>([name.toLowerCase()]);
-    for (const child of page.children) walk(child, folder, childNames);
+    const inner = new Set<string>([name.toLowerCase()]);
+    await writePage(page, folder, name, inner);
+    for (const child of page.children) await walk(child, folder, inner, false);
   };
 
-  walk(root, "", new Set());
-  return createZip(entries);
+  await walk(root, "", new Set(), true);
+  return { blob: createZip(entries), images, failedImages };
 }
