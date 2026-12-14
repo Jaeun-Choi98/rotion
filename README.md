@@ -50,6 +50,9 @@ cd cmd/server && go run .
 The admin is not stored in any data file. The username and PBKDF2 password hash are compiled into the binary
 (`internal/config/admin.go`). If `AdminPasswordHash` is empty, admin login is disabled.
 
+**Default: `admin` / `admin1234`.** The server logs a warning at startup while the default password is in use.
+Inject your own hash (below) for any real deployment.
+
 ```bash
 # 1. Generate the hash
 go run ./cmd/hashpw            # or: printf '%s' 'password' | go run ./cmd/hashpw

@@ -41,6 +41,9 @@ func (a *APIService) checkAdminConfig() {
 		logger.Errorf("[Service] admin password hash is malformed, admin login disabled")
 		return
 	}
+	if password.Verify(config.AdminPasswordHash, config.DefaultAdminPassword) {
+		logger.Warnf("[Service] admin is using the default password; inject a new hash at build time before production use")
+	}
 	a.Dao.ReadUsers(func(users map[string]*entity.User) {
 		for _, u := range users {
 			if strings.EqualFold(u.Username, config.AdminUsername) {
