@@ -85,11 +85,12 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
   const { copied, paste, pasting } = usePastePage();
   const movePage = useMovePage();
   const [dragging, setDragging] = useState(false);
-  const [dropOver, setDropOver] = useState(false);
+  // 놓을 위치: 항목 위쪽 끝 = 앞, 아래쪽 끝 = 뒤, 가운데 = 하위로
+  const [dropOver, setDropOver] = useState<"" | "before" | "after" | "into">("");
   const expandTimer = useRef(0);
   const active = doc.id === activeId;
 
-  /* 끌어서 옮기기: 다른 페이지 위에 놓으면 그 페이지의 하위로 들어간다 */
+  /* 끌어서 옮기기: 다른 페이지 가운데에 놓으면 하위로, 위/아래 끝에 놓으면 그 앞/뒤로 들어간다 */
   const handleDragStart = (e: React.DragEvent) => {
     e.stopPropagation();
     dragState.page = { id: doc.id, title: doc.title, parentId: doc.parentId };
@@ -102,7 +103,7 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
     setDragging(false);
   };
   const clearDropOver = () => {
-    setDropOver(false);
+    setDropOver("");
     window.clearTimeout(expandTimer.current);
     expandTimer.current = 0;
   };
@@ -110,17 +111,31 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
     const page = dragState.page;
     if (!page || !e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
     e.stopPropagation(); // 목록 빈 곳(최상위로 이동)으로 전달되지 않게
-    // 자기 자신, 지금 부모, 자기 하위 페이지 위에는 놓을 수 없다 (하위는 DOM 에서 끌고 있는 항목 안에 있다)
+    // 자기 자신과 자기 하위 페이지에는 놓을 수 없다 (하위는 DOM 에서 끌고 있는 항목 안에 있다)
     const insideDragged = (e.currentTarget as HTMLElement).closest(`[data-page-id="${CSS.escape(page.id)}"]`);
-    if (page.id === doc.id || page.parentId === doc.id || insideDragged) {
+    if (insideDragged) {
       e.dataTransfer.dropEffect = "none";
+      if (dropOver) clearDropOver();
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientY - rect.top) / rect.height;
+    // 펼친 페이지의 아래쪽 끝은 바로 아래가 하위 목록이라 "뒤"가 헷갈리므로 하위로 취급한다
+    const zone: "before" | "after" | "into" = ratio < 0.3 ? "before" : ratio > 0.7 && !expanded ? "after" : "into";
+    // 이미 이 페이지의 하위라면 가운데에 놓는 것은 의미가 없다
+    if (zone === "into" && page.parentId === doc.id) {
+      e.dataTransfer.dropEffect = "none";
+      if (dropOver) clearDropOver();
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    if (!dropOver) setDropOver(true);
-    // 접힌 페이지 위에 잠시 머물면 펼쳐서 더 깊은 곳에도 놓을 수 있게 한다
-    if (!expanded && !expandTimer.current) {
+    if (dropOver !== zone) setDropOver(zone);
+    // 접힌 페이지 가운데에 잠시 머물면 펼쳐서 더 깊은 곳에도 놓을 수 있게 한다
+    if (zone !== "into") {
+      window.clearTimeout(expandTimer.current);
+      expandTimer.current = 0;
+    } else if (!expanded && !expandTimer.current) {
       expandTimer.current = window.setTimeout(() => setExpanded(true), 700);
     }
   };
@@ -130,10 +145,16 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const zone = dropOver;
     clearDropOver();
     const page = dragState.page;
     dragState.page = null;
-    if (page && (await movePage(page, doc.id, doc.title))) setExpanded(true);
+    if (!page || !zone) return;
+    if (zone === "into") {
+      if (await movePage(page, doc.id, { parentTitle: doc.title })) setExpanded(true);
+    } else {
+      await movePage(page, doc.parentId, zone === "before" ? { beforeId: doc.id } : { afterId: doc.id });
+    }
   };
   useEffect(() => () => window.clearTimeout(expandTimer.current), []);
 
@@ -195,7 +216,13 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
     <div role="treeitem" aria-expanded={expanded} aria-selected={active} data-page-id={doc.id}>
       <div
         className={`${styles.item} ${active ? styles.itemActive : ""} ${dragging ? styles.itemDragging : ""} ${
-          dropOver ? styles.itemDropTarget : ""
+          dropOver === "into"
+            ? styles.itemDropTarget
+            : dropOver === "before"
+              ? styles.itemDropBefore
+              : dropOver === "after"
+                ? styles.itemDropAfter
+                : ""
         }`}
         style={{ paddingLeft: `${level * 12 + 4}px` }}
         onClick={() => navigate(`/documents/${doc.id}`)}
@@ -205,7 +232,7 @@ function DocumentItem({ doc, level, activeId }: DocumentItemProps) {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={(e) => void handleDrop(e)}
-        title="끌어서 다른 페이지 위에 놓으면 하위 페이지로 옮겨집니다"
+        title="끌어서 다른 페이지 가운데에 놓으면 하위로, 위·아래 끝에 놓으면 그 앞·뒤로 옮겨집니다"
       >
         <button
           type="button"

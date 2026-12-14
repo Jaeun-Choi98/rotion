@@ -109,7 +109,7 @@ func (c *Controller) HandleMoveDocument(ctx *gin.Context) {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	doc, err := c.ApiService.MoveDocument(principal(ctx), ctx.Param("id"), req.ParentID)
+	doc, err := c.ApiService.MoveDocument(principal(ctx), ctx.Param("id"), req.ParentID, req.BeforeID, req.AfterID)
 	if err != nil {
 		serviceError(ctx, err)
 		return

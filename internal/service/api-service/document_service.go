@@ -42,13 +42,32 @@ func (a *APIService) listInWorkspace(p service.Principal, workspaceID string, fi
 	return result, nil
 }
 
-// ListChildren 은 사이드바 트리용으로 parentID 의 직계 자식(보관되지 않은 것)을 생성순으로 돌려준다.
+// ListChildren 은 사이드바 트리용으로 parentID 의 직계 자식(보관되지 않은 것)을 순서대로 돌려준다.
 func (a *APIService) ListChildren(p service.Principal, workspaceID, parentID string) ([]entity.Document, error) {
 	result, err := a.listInWorkspace(p, workspaceID, func(d *entity.Document) bool {
 		return d.ParentID == parentID && !d.IsArchived
 	})
-	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt.Before(result[j].CreatedAt) })
+	sort.Slice(result, func(i, j int) bool { return siblingLess(&result[i], &result[j]) })
 	return result, err
+}
+
+// siblingLess 는 같은 부모 안의 정렬 기준: Order, 같으면 생성순.
+func siblingLess(a, b *entity.Document) bool {
+	if a.Order != b.Order {
+		return a.Order < b.Order
+	}
+	return a.CreatedAt.Before(b.CreatedAt)
+}
+
+// nextOrder 는 parentID 아래 맨 끝에 놓일 Order 값이다. docs 잠금 안에서 호출한다.
+func nextOrder(docs map[string]*entity.Document, workspaceID, parentID string) int {
+	n := 0
+	for _, d := range docs {
+		if d.WorkspaceID == workspaceID && d.ParentID == parentID && d.Order >= n {
+			n = d.Order + 1
+		}
+	}
+	return n
 }
 
 // Search 는 보관되지 않은 문서 중 제목에 query 가 포함된 것을 최근 수정순으로 돌려준다. query 가 비면 전체.
@@ -99,6 +118,7 @@ func (a *APIService) CreateDocument(p service.Principal, workspaceID, title, par
 				return false, service.ErrArchivedDocument
 			}
 		}
+		doc.Order = nextOrder(docs, workspaceID, parentID)
 		docs[doc.ID] = doc
 		return true, nil
 	})
@@ -203,8 +223,13 @@ func (a *APIService) UpdateDocument(p service.Principal, docID string, in servic
 
 // MoveDocument 는 문서(하위 문서 포함)를 같은 워크스페이스의 parentID 아래로 옮긴다. parentID 가 비면 최상위.
 // 자기 자신이나 자신의 하위 문서 아래로는 옮길 수 없다.
-func (a *APIService) MoveDocument(p service.Principal, docID, parentID string) (entity.Document, error) {
-	if docID == parentID {
+// beforeID/afterID 를 주면 그 형제 문서의 앞/뒤에 놓고(같은 부모 안 순서 바꾸기 포함), 없으면 맨 끝에 놓는다.
+func (a *APIService) MoveDocument(p service.Principal, docID, parentID, beforeID, afterID string) (entity.Document, error) {
+	anchorID := beforeID
+	if anchorID == "" {
+		anchorID = afterID
+	}
+	if docID == parentID || (beforeID != "" && afterID != "") || anchorID == docID {
 		return entity.Document{}, service.ErrInvalidInput
 	}
 	if _, err := a.authorizeDocument(p, docID); err != nil {
@@ -219,7 +244,7 @@ func (a *APIService) MoveDocument(p service.Principal, docID, parentID string) (
 		if d.IsArchived {
 			return false, service.ErrArchivedDocument
 		}
-		if d.ParentID == parentID {
+		if d.ParentID == parentID && anchorID == "" {
 			moved = *d
 			return false, nil // 이미 그 자리에 있다
 		}
@@ -230,6 +255,36 @@ func (a *APIService) MoveDocument(p service.Principal, docID, parentID string) (
 			if id == parentID {
 				return false, service.ErrInvalidInput
 			}
+		}
+		if anchorID != "" {
+			// 기준 문서는 옮겨 갈 부모의 (휴지통이 아닌) 자식이어야 한다
+			anchor, ok := docs[anchorID]
+			if !ok || anchor.WorkspaceID != d.WorkspaceID || anchor.ParentID != parentID || anchor.IsArchived {
+				return false, service.ErrNotFound
+			}
+			// 형제들을 지금 순서대로 늘어놓고 기준 앞/뒤에 끼운 뒤 0부터 다시 번호를 매긴다
+			siblings := []*entity.Document{}
+			for _, s := range docs {
+				if s.WorkspaceID == d.WorkspaceID && s.ParentID == parentID && s.ID != docID {
+					siblings = append(siblings, s)
+				}
+			}
+			sort.Slice(siblings, func(i, j int) bool { return siblingLess(siblings[i], siblings[j]) })
+			ordered := make([]*entity.Document, 0, len(siblings)+1)
+			for _, s := range siblings {
+				if s.ID == beforeID {
+					ordered = append(ordered, d)
+				}
+				ordered = append(ordered, s)
+				if s.ID == afterID {
+					ordered = append(ordered, d)
+				}
+			}
+			for i, s := range ordered {
+				s.Order = i
+			}
+		} else {
+			d.Order = nextOrder(docs, d.WorkspaceID, parentID)
 		}
 		d.ParentID = parentID
 		d.UpdatedAt = time.Now()

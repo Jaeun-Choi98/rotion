@@ -74,6 +74,8 @@ func (a *APIService) CopyDocument(p service.Principal, docID, targetWorkspaceID,
 		if err := checkPasteTarget(docs, targetWorkspaceID, targetParentID); err != nil {
 			return false, err
 		}
+		// 복사본 맨 위 문서는 붙여넣을 위치의 맨 끝에 놓는다 (하위 문서는 원본 순서 유지)
+		plans[0].doc.Order = nextOrder(docs, targetWorkspaceID, targetParentID)
 		for _, pl := range plans {
 			docs[pl.doc.ID] = pl.doc
 		}
@@ -125,6 +127,7 @@ func (a *APIService) snapshotForCopy(p service.Principal, docID, workspaceID, pa
 				Title:       title,
 				ParentID:    newParent,
 				Width:       src.Width,
+				Order:       src.Order,
 				Version:     1,
 				CreatedAt:   at,
 				UpdatedAt:   at,
@@ -138,7 +141,7 @@ func (a *APIService) snapshotForCopy(p service.Principal, docID, workspaceID, pa
 			cur := queue[0]
 			queue = queue[1:]
 			kids := children[cur.ID]
-			sort.Slice(kids, func(i, j int) bool { return kids[i].CreatedAt.Before(kids[j].CreatedAt) })
+			sort.Slice(kids, func(i, j int) bool { return siblingLess(kids[i], kids[j]) })
 			for _, k := range kids {
 				add(k, newID[cur.ID], k.Title)
 				queue = append(queue, k)

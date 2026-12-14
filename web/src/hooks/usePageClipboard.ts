@@ -100,19 +100,37 @@ export function useActivePage(): CopiedPage | null {
 export const dragState: { page: (CopiedPage & { parentId: string }) | null } = { page: null };
 export const PAGE_DRAG_TYPE = "application/x-rotion-page";
 
-/** 페이지를 parentId 아래(비면 최상위)로 옮긴다. 성공하면 true. */
+export interface MoveOptions {
+  /** 안내 문구용 부모 제목 */
+  parentTitle?: string;
+  /** 이 형제 페이지 앞에 놓는다 */
+  beforeId?: string;
+  /** 이 형제 페이지 뒤에 놓는다 */
+  afterId?: string;
+}
+
+/** 페이지를 parentId 아래(비면 최상위)로 옮긴다. beforeId/afterId 를 주면 그 자리에 놓는다. 성공하면 true. */
 export function useMovePage() {
   const { refresh } = useDocumentsRefresh();
   const { showToast } = useToast();
 
   return useCallback(
-    async (page: CopiedPage & { parentId: string }, parentId: string, parentTitle?: string): Promise<boolean> => {
-      if (page.id === parentId || page.parentId === parentId) return false;
+    async (page: CopiedPage & { parentId: string }, parentId: string, opts: MoveOptions = {}): Promise<boolean> => {
+      const positioned = Boolean(opts.beforeId || opts.afterId);
+      if (page.id === parentId || (page.parentId === parentId && !positioned)) return false;
       try {
-        await moveDocument(page.id, parentId);
+        await moveDocument(page.id, parentId, { beforeId: opts.beforeId, afterId: opts.afterId });
         refresh();
-        const where = parentId ? `"${displayTitle(parentTitle ?? "")}" 아래로` : "최상위로";
-        showToast(`"${displayTitle(page.title)}" 페이지를 ${where} 옮겼습니다.`);
+        if (page.parentId === parentId) {
+          showToast(`"${displayTitle(page.title)}" 페이지의 순서를 바꿨습니다.`);
+        } else {
+          const where = !parentId
+            ? "최상위로"
+            : opts.parentTitle !== undefined
+              ? `"${displayTitle(opts.parentTitle)}" 아래로`
+              : "새 위치로";
+          showToast(`"${displayTitle(page.title)}" 페이지를 ${where} 옮겼습니다.`);
+        }
         return true;
       } catch (err) {
         showToast(errorMessage(err), "error");

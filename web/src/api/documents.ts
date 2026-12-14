@@ -75,7 +75,13 @@ export function copyDocument(id: string, workspaceId: string, parentId = "") {
   return request<DocumentMeta>(`/api/documents/${q(id)}/copy`, { method: "POST", body: { workspaceId, parentId } });
 }
 
-/** 문서(하위 문서 포함)를 같은 워크스페이스의 parentId 아래로 옮긴다 (parentId 가 비면 최상위). */
-export function moveDocument(id: string, parentId: string) {
-  return request<DocumentMeta>(`/api/documents/${q(id)}/move`, { method: "POST", body: { parentId } });
+/**
+ * 문서(하위 문서 포함)를 같은 워크스페이스의 parentId 아래로 옮긴다 (parentId 가 비면 최상위).
+ * beforeId/afterId 를 주면 그 형제 문서의 앞/뒤에 놓는다 (같은 부모 안 순서 바꾸기). 없으면 맨 끝.
+ */
+export function moveDocument(id: string, parentId: string, position: { beforeId?: string; afterId?: string } = {}) {
+  return request<DocumentMeta>(`/api/documents/${q(id)}/move`, {
+    method: "POST",
+    body: { parentId, ...position },
+  });
 }

@@ -30,7 +30,9 @@ type Document struct {
 	IsArchived  bool   `json:"isArchived"`
 	IsPublished bool   `json:"isPublished"`
 	// 본문 폭: "narrow" | "wide" | "full". 빈 문자열이면 기본 폭.
-	Width     string    `json:"width,omitempty"`
+	Width string `json:"width,omitempty"`
+	// Order 는 같은 부모 안에서의 순서(작을수록 위). 같으면 생성순. 기존 문서는 0.
+	Order     int       `json:"order,omitempty"`
 	Version   int64     `json:"version"` // 제목/본문이 바뀔 때마다 증가 (동시 편집 충돌 감지용)
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
