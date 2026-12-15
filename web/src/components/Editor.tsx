@@ -6,10 +6,13 @@ import { BlockNoteView } from "@blocknote/ariakit";
 import {
   FilePanelController,
   getDefaultReactSlashMenuItems,
+  SideMenu,
+  SideMenuController,
   SuggestionMenuController,
   useCreateBlockNote,
 } from "@blocknote/react";
 import { useMemo } from "react";
+import { RotionDragHandleMenu } from "./editor/BlockClipboard";
 import { RotionFilePanel } from "./editor/FilePanel";
 import { embedSlashItem, mermaidSlashItem, statusSlashItem, schema, type RotionPartialBlock } from "./editor/schema";
 
@@ -63,6 +66,7 @@ export function Editor({ initialContent, editable, onChange, uploadFile }: Edito
       theme="light"
       slashMenu={false}
       filePanel={false}
+      sideMenu={false}
       onChange={() => onChange?.(JSON.stringify(editor.document))}
     >
       <SuggestionMenuController
@@ -72,6 +76,7 @@ export function Editor({ initialContent, editable, onChange, uploadFile }: Edito
         }
       />
       <FilePanelController filePanel={RotionFilePanel} />
+      <SideMenuController sideMenu={(props) => <SideMenu {...props} dragHandleMenu={RotionDragHandleMenu} />} />
     </BlockNoteView>
   );
 }
