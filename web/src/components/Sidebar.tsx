@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { errorMessage } from "../api/client";
+import { ApiError, errorMessage } from "../api/client";
 import { createDocument, updateDocument } from "../api/documents";
 import { useAuth } from "../hooks/useAuth";
 import { useDocumentsRefresh } from "../hooks/useDocumentsRefresh";
@@ -44,6 +44,7 @@ interface SidebarProps {
 
 const isMac = navigator.platform.toUpperCase().includes("MAC");
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+const MAX_ZIP_BYTES = 200 * 1024 * 1024;
 
 export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
   const { user, logout } = useAuth();
@@ -88,14 +89,34 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isAdmin = user?.role === "admin";
 
-  // .md 파일을 현재 워크스페이스의 새 페이지로 가져온다 (여러 개 가능)
+  // .md 파일과 .zip(하위 페이지/첨부 포함)을 현재 워크스페이스의 새 페이지로 가져온다 (여러 개 가능)
   const handleImport = async (files: File[]) => {
     if (!current || files.length === 0) return;
     setImporting(true);
     let imported = 0;
+    let attachments = 0;
     let lastId = "";
     const failed: string[] = [];
     for (const file of files) {
+      if (/\.zip$/i.test(file.name)) {
+        if (file.size > MAX_ZIP_BYTES) {
+          failed.push(`${file.name} (200MB 초과)`);
+          continue;
+        }
+        try {
+          const { importZip } = await import("../utils/importZip");
+          const res = await importZip(current.id, file);
+          imported += res.pages;
+          attachments += res.attachments;
+          failed.push(...res.failed);
+          if (res.firstId) lastId = res.firstId;
+        } catch (err) {
+          // ZIP 형식 오류(ZipError)는 그 메시지를, API 오류는 서버 메시지를 보여준다
+          const reason = err instanceof Error && !(err instanceof ApiError) ? err.message : errorMessage(err);
+          failed.push(`${file.name} (${reason})`);
+        }
+        continue;
+      }
       if (file.size > MAX_IMPORT_BYTES) {
         failed.push(`${file.name} (2MB 초과)`);
         continue;
@@ -118,9 +139,12 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
       navigate(`/documents/${lastId}`);
     }
     if (failed.length > 0) {
-      showToast(`가져오지 못한 파일이 있습니다: ${failed.join(", ")}`, "error");
+      const done = imported > 0 ? `${imported.toLocaleString()}개 페이지를 가져왔습니다. ` : "";
+      const shown = failed.slice(0, 5).join(", ") + (failed.length > 5 ? ` 외 ${(failed.length - 5).toLocaleString()}개` : "");
+      showToast(`${done}가져오지 못한 파일이 있습니다: ${shown}`, "error");
     } else {
-      showToast(`${imported.toLocaleString()}개 페이지를 가져왔습니다.`);
+      const att = attachments > 0 ? `, 첨부 ${attachments.toLocaleString()}개` : "";
+      showToast(`${imported.toLocaleString()}개 페이지${att}를 가져왔습니다.`);
     }
   };
 
@@ -270,7 +294,7 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".md,.markdown,text/markdown"
+          accept=".md,.markdown,text/markdown,.zip,application/zip"
           multiple
           hidden
           aria-label="Markdown 파일 선택"
