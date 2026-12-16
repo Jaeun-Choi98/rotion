@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dependsOnWidth, renderMermaid, svgSize } from "../../utils/mermaid";
 import { FitIcon, MinusIcon, PlusIcon } from "../icons";
 import styles from "./MermaidBlock.module.css";
@@ -65,7 +65,7 @@ function useContentWidth<T extends HTMLElement>() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [el]);
-  return [setEl, width] as const;
+  return [setEl, width, el] as const;
 }
 
 function Diagram({ state, emptyText, zoom }: { state: RenderState; emptyText: string; zoom: number | null }) {
@@ -102,6 +102,12 @@ function verticalScroller(el: HTMLElement): HTMLElement | null {
     if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
   }
   return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
+/** 다이어그램이 보이는 화면(문서 스크롤 영역)보다 긴지 */
+function isTallerThanScreen(el: HTMLElement): boolean {
+  const scroller = verticalScroller(el);
+  return scroller !== null && el.getBoundingClientRect().height > scroller.clientHeight;
 }
 
 /** 이만큼(px) 이상 움직여야 끌기로 본다. 그보다 작으면 클릭(편집 열기) */
@@ -184,7 +190,7 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const saveTimer = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [blockRef, blockWidth] = useContentWidth<HTMLDivElement>();
-  const [viewRef, viewWidth] = useContentWidth<HTMLDivElement>();
+  const [viewRef, viewWidth, viewEl] = useContentWidth<HTMLDivElement>();
   const [previewRef, previewWidth] = useContentWidth<HTMLDivElement>();
   const pan = useRef<{ x: number; y: number; left: number; top: number; scroller: HTMLElement | null; moved: boolean } | null>(null);
   // 다이어그램이 보이는 화면보다 길어서 위아래로 끌어 볼 만한지 (마우스를 올릴 때 잰다)
@@ -213,6 +219,13 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const renderWidth = Math.max(0, blockWidth - DIAGRAM_PADDING * 2);
   const view = useMermaidSvg(code, 0, renderWidth);
   const preview = useMermaidSvg(draft, 300, renderWidth);
+
+  // 확대·축소나 다시 그린 직후에도 화면보다 긴지 다시 재서 커서(손 모양)를 바로 맞춘다
+  useLayoutEffect(() => {
+    if (!viewEl) return;
+    const next = isTallerThanScreen(viewEl);
+    setTall((prev) => (prev === next ? prev : next));
+  }, [viewEl, zoomSetting, view, viewWidth]);
 
   const commit = (value: string) => {
     window.clearTimeout(saveTimer.current);
@@ -277,8 +290,7 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const overflowX = wide ? "auto" : "hidden";
 
   const checkTall = (el: HTMLElement) => {
-    const scroller = verticalScroller(el);
-    const next = scroller !== null && el.getBoundingClientRect().height > scroller.clientHeight;
+    const next = isTallerThanScreen(el);
     setTall((prev) => (prev === next ? prev : next));
     return next;
   };
@@ -365,7 +377,13 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
         <Diagram state={view} emptyText={editable ? "클릭해서 Mermaid 다이어그램을 입력하세요" : "빈 다이어그램"} zoom={zoom} />
       </div>
       {zoom !== null && (
-        <div className={styles.tools} role="toolbar" aria-label="다이어그램 크기 조절">
+        <div
+          className={styles.tools}
+          role="toolbar"
+          aria-label="다이어그램 크기 조절"
+          // 누르는 순간 에디터가 포커스를 가져가며 블록으로 스크롤하면 버튼이 마우스 아래에서 벗어나 클릭이 안 된다
+          onMouseDown={(e) => e.preventDefault()}
+        >
           <button
             type="button"
             className={styles.tool}
