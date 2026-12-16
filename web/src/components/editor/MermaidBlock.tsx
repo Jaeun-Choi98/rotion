@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { renderMermaid } from "../../utils/mermaid";
+import { dependsOnWidth, renderMermaid, svgSize } from "../../utils/mermaid";
+import { FitIcon, MinusIcon, PlusIcon } from "../icons";
 import styles from "./MermaidBlock.module.css";
 
 export const MERMAID_SAMPLE = `flowchart LR
@@ -9,18 +10,22 @@ export const MERMAID_SAMPLE = `flowchart LR
 
 type RenderState = { kind: "empty" } | { kind: "loading" } | { kind: "ok"; svg: string } | { kind: "error"; message: string };
 
-/** code 가 바뀌면 (디바운스 후) 다이어그램을 다시 그린다 */
-function useMermaidSvg(code: string, delay: number): RenderState {
+/** code 가 바뀌면 (디바운스 후) 다이어그램을 다시 그린다. 간트 차트는 width 기준으로 그린다. */
+function useMermaidSvg(code: string, delay: number, width: number): RenderState {
   const [state, setState] = useState<RenderState>(code.trim() ? { kind: "loading" } : { kind: "empty" });
+  const needsWidth = dependsOnWidth(code);
+  const renderWidth = needsWidth ? width : 0;
 
   useEffect(() => {
     if (!code.trim()) {
       setState({ kind: "empty" });
       return;
     }
+    // 블록 폭을 재기 전에는 그리지 않는다 (화면 전체 폭으로 한 번 그렸다가 다시 그리지 않게)
+    if (needsWidth && renderWidth <= 0) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      renderMermaid(code)
+      renderMermaid(code, renderWidth)
         .then((svg) => !cancelled && setState({ kind: "ok", svg }))
         .catch((err: unknown) => {
           if (cancelled) return;
@@ -32,12 +37,38 @@ function useMermaidSvg(code: string, delay: number): RenderState {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [code, delay]);
+  }, [code, delay, needsWidth, renderWidth]);
 
   return state;
 }
 
-function Diagram({ state, emptyText }: { state: RenderState; emptyText: string }) {
+/**
+ * 요소의 안쪽 폭(패딩 제외)을 추적한다. 스크롤바가 생겨도 바뀌지 않도록 바깥 크기 기준으로 잰다.
+ * 편집/보기 전환으로 요소가 바뀌어도 따라가도록 콜백 ref 를 돌려준다.
+ */
+function useContentWidth<T extends HTMLElement>() {
+  const [el, setEl] = useState<T | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const cs = getComputedStyle(el);
+      const inner =
+        el.offsetWidth -
+        parseFloat(cs.paddingLeft) -
+        parseFloat(cs.paddingRight) -
+        parseFloat(cs.borderLeftWidth) -
+        parseFloat(cs.borderRightWidth);
+      const next = Math.max(0, Math.floor(inner));
+      setWidth((prev) => (prev === next ? prev : next));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, width] as const;
+}
+
+function Diagram({ state, emptyText, zoom }: { state: RenderState; emptyText: string; zoom: number | null }) {
   switch (state.kind) {
     case "empty":
       return <span className={styles.placeholder}>{emptyText}</span>;
@@ -49,10 +80,31 @@ function Diagram({ state, emptyText }: { state: RenderState; emptyText: string }
           {state.message}
         </span>
       );
-    case "ok":
+    case "ok": {
       // securityLevel "strict" 로 mermaid 가 출력을 정제한다
-      return <div className={styles.svg} dangerouslySetInnerHTML={{ __html: state.svg }} />;
+      const size = svgSize(state.svg);
+      if (!size || zoom === null) return <div className={styles.svg} dangerouslySetInnerHTML={{ __html: state.svg }} />;
+      return (
+        <div
+          className={styles.svgSized}
+          style={{ width: Math.floor(size.w * zoom), height: Math.floor(size.h * zoom) }}
+          dangerouslySetInnerHTML={{ __html: state.svg }}
+        />
+      );
+    }
   }
+}
+
+/** .diagram 의 좌우 패딩 (var(--space-3)) */
+const DIAGRAM_PADDING = 12;
+
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3];
+
+/** 영역 폭에 맞춘 배율 (원래 크기보다 키우지는 않는다) */
+function fitZoomOf(state: RenderState, available: number): number | null {
+  if (state.kind !== "ok" || available <= 0) return null;
+  const size = svgSize(state.svg);
+  return size ? Math.min(1, available / size.w) : null;
 }
 
 const INDENT = "  ";
@@ -104,21 +156,31 @@ function indentLines(textarea: HTMLTextAreaElement, outdent: boolean) {
 
 interface MermaidViewProps {
   code: string;
+  /** 0 이면 블록 폭에 맞춤 */
+  zoom: number;
   editable: boolean;
   onChange: (code: string) => void;
+  onZoomChange: (zoom: number) => void;
 }
 
 /** 평소에는 다이어그램, 클릭하면 코드 편집 + 미리보기 */
-export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
+export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomChange }: MermaidViewProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(code);
+  // 읽기 전용이어도 보는 사람이 배율을 바꿔 볼 수 있다 (저장은 편집 가능할 때만)
+  const [zoomSetting, setZoomSetting] = useState(savedZoom);
   const saveTimer = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [blockRef, blockWidth] = useContentWidth<HTMLDivElement>();
+  const [viewRef, viewWidth] = useContentWidth<HTMLDivElement>();
+  const [previewRef, previewWidth] = useContentWidth<HTMLDivElement>();
 
   // 외부(다른 사용자 내용 불러오기 등)에서 code 가 바뀌면 편집 중이 아닐 때 반영
   useEffect(() => {
     if (!editing) setDraft(code);
   }, [code, editing]);
+
+  useEffect(() => setZoomSetting(savedZoom), [savedZoom]);
 
   // 편집을 열면 커서를 코드 끝에 둔다
   useEffect(() => {
@@ -130,8 +192,10 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
-  const view = useMermaidSvg(code, 0);
-  const preview = useMermaidSvg(draft, 300);
+  // 간트 차트는 다이어그램 영역 폭(블록 폭 - 여백)으로 그린다
+  const renderWidth = Math.max(0, blockWidth - DIAGRAM_PADDING * 2);
+  const view = useMermaidSvg(code, 0, renderWidth);
+  const preview = useMermaidSvg(draft, 300, renderWidth);
 
   const commit = (value: string) => {
     window.clearTimeout(saveTimer.current);
@@ -151,7 +215,7 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
 
   if (editing && editable) {
     return (
-      <div className={styles.block} contentEditable={false}>
+      <div ref={blockRef} className={styles.block} contentEditable={false}>
         <div className={styles.editor}>
           <div className={styles.editorHeader}>
             <span>Mermaid 코드</span>
@@ -178,18 +242,36 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
             onPaste={(e) => e.stopPropagation()}
             onBlur={() => commit(draft)}
           />
-          <div className={styles.diagram}>
-            <Diagram state={preview} emptyText="코드를 입력하면 미리보기가 표시됩니다" />
+          {/* 미리보기는 항상 폭에 맞춰 보여준다 */}
+          <div ref={previewRef} className={styles.diagram} style={{ overflowX: "hidden" }}>
+            <Diagram state={preview} emptyText="코드를 입력하면 미리보기가 표시됩니다" zoom={fitZoomOf(preview, previewWidth)} />
           </div>
         </div>
       </div>
     );
   }
 
+  const fitZoom = fitZoomOf(view, viewWidth);
+  const zoom = fitZoom === null ? null : zoomSetting > 0 ? zoomSetting : fitZoom;
+  // 맞춤 이하 배율이면 영역 안에 다 들어가므로 스크롤바를 두지 않는다 (소수점 오차로 1px 넘쳐 스크롤바가 생기지 않게)
+  const overflowX = zoom !== null && fitZoom !== null && zoom > fitZoom + 0.001 ? "auto" : "hidden";
+
+  const applyZoom = (next: number) => {
+    setZoomSetting(next);
+    if (editable) onZoomChange(next);
+  };
+  const zoomBy = (dir: 1 | -1) => {
+    if (zoom === null) return;
+    const steps = dir > 0 ? ZOOM_STEPS.filter((z) => z > zoom + 0.001) : ZOOM_STEPS.filter((z) => z < zoom - 0.001).reverse();
+    if (steps.length > 0) applyZoom(steps[0]);
+  };
+
   return (
-    <div className={styles.block} contentEditable={false}>
+    <div ref={blockRef} className={styles.block} contentEditable={false}>
       <div
+        ref={viewRef}
         className={`${styles.diagram} ${editable ? styles.diagramEditable : ""}`}
+        style={{ overflowX }}
         role={editable ? "button" : undefined}
         tabIndex={editable ? 0 : undefined}
         aria-label={editable ? "Mermaid 다이어그램 편집" : "Mermaid 다이어그램"}
@@ -203,8 +285,45 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
           }
         }}
       >
-        <Diagram state={view} emptyText={editable ? "클릭해서 Mermaid 다이어그램을 입력하세요" : "빈 다이어그램"} />
+        <Diagram state={view} emptyText={editable ? "클릭해서 Mermaid 다이어그램을 입력하세요" : "빈 다이어그램"} zoom={zoom} />
       </div>
+      {zoom !== null && (
+        <div className={styles.tools} role="toolbar" aria-label="다이어그램 크기 조절">
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => zoomBy(-1)}
+            disabled={zoom <= ZOOM_STEPS[0] + 0.001}
+            aria-label="축소"
+            title="축소"
+          >
+            <MinusIcon size={14} />
+          </button>
+          <span className={styles.zoomValue} aria-live="polite">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => zoomBy(1)}
+            disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1] - 0.001}
+            aria-label="확대"
+            title="확대"
+          >
+            <PlusIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => applyZoom(0)}
+            aria-pressed={zoomSetting === 0}
+            aria-label="폭에 맞춤"
+            title="폭에 맞춤"
+          >
+            <FitIcon size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

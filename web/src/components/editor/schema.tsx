@@ -16,6 +16,8 @@ const createMermaidBlock = createReactBlockSpec(
     type: "mermaid",
     propSchema: {
       code: { default: "" },
+      // 보기 배율. 0 이면 블록 폭에 맞춤
+      zoom: { default: 0 },
     },
     content: "none",
   },
@@ -23,8 +25,10 @@ const createMermaidBlock = createReactBlockSpec(
     render: ({ block, editor }) => (
       <MermaidView
         code={block.props.code}
+        zoom={block.props.zoom}
         editable={editor.isEditable}
         onChange={(code) => editor.updateBlock(block, { props: { code } })}
+        onZoomChange={(zoom) => editor.updateBlock(block, { props: { zoom } })}
       />
     ),
   },
