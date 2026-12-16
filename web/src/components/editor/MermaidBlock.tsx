@@ -95,6 +95,15 @@ function Diagram({ state, emptyText, zoom }: { state: RenderState; emptyText: st
   }
 }
 
+/** 위아래로 스크롤되는 가장 가까운 상위 요소 (문서 본문 영역) */
+function verticalScroller(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
 /** 이만큼(px) 이상 움직여야 끌기로 본다. 그보다 작으면 클릭(편집 열기) */
 const PAN_THRESHOLD = 4;
 
@@ -177,7 +186,9 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const [blockRef, blockWidth] = useContentWidth<HTMLDivElement>();
   const [viewRef, viewWidth] = useContentWidth<HTMLDivElement>();
   const [previewRef, previewWidth] = useContentWidth<HTMLDivElement>();
-  const pan = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const pan = useRef<{ x: number; y: number; left: number; top: number; scroller: HTMLElement | null; moved: boolean } | null>(null);
+  // 다이어그램이 보이는 화면보다 길어서 위아래로 끌어 볼 만한지 (마우스를 올릴 때 잰다)
+  const [tall, setTall] = useState(false);
   const suppressClick = useRef(false);
   const [panning, setPanning] = useState(false);
 
@@ -260,26 +271,48 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const fitZoom = fitZoomOf(view, viewWidth);
   const zoom = fitZoom === null ? null : zoomSetting > 0 ? zoomSetting : fitZoom;
   // 맞춤 이하 배율이면 영역 안에 다 들어가므로 스크롤바를 두지 않는다 (소수점 오차로 1px 넘쳐 스크롤바가 생기지 않게)
-  const pannable = zoom !== null && fitZoom !== null && zoom > fitZoom + 0.001;
-  const overflowX = pannable ? "auto" : "hidden";
+  // 확대해서 블록보다 넓으면 좌우로, 화면보다 길면 위아래로 끌어서 이동할 수 있다
+  const wide = zoom !== null && fitZoom !== null && zoom > fitZoom + 0.001;
+  const pannable = wide || tall;
+  const overflowX = wide ? "auto" : "hidden";
 
-  // 블록보다 넓을 때 마우스로 끌어서 좌우로 이동한다.
+  const checkTall = (el: HTMLElement) => {
+    const scroller = verticalScroller(el);
+    const next = scroller !== null && el.getBoundingClientRect().height > scroller.clientHeight;
+    setTall((prev) => (prev === next ? prev : next));
+    return next;
+  };
+
+  // 끌어서 좌우는 다이어그램 영역을, 위아래는 문서(스크롤 영역)를 움직인다.
   // 조금이라도 끌었으면 이어지는 click 은 무시해 편집창이 열리지 않게 한다 (그냥 클릭하면 지금처럼 편집).
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     suppressClick.current = false;
-    if (!pannable || e.button !== 0 || e.pointerType === "touch") return;
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    // 배율을 바꾼 뒤 마우스를 떼지 않고 바로 누를 수도 있으니 길이를 다시 잰다
+    if (!wide && !checkTall(e.currentTarget)) return;
     // 기본 동작(글자 선택 시작)을 막는다. click 은 그대로 발생한다.
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    pan.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false };
+    const scroller = verticalScroller(e.currentTarget);
+    pan.current = {
+      x: e.clientX,
+      y: e.clientY,
+      left: e.currentTarget.scrollLeft,
+      top: scroller?.scrollTop ?? 0,
+      scroller,
+      moved: false,
+    };
     setPanning(true);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = pan.current;
     if (!p) return;
     const dx = e.clientX - p.x;
-    if (Math.abs(dx) > PAN_THRESHOLD) p.moved = true;
-    if (p.moved) e.currentTarget.scrollLeft = p.left - dx;
+    const dy = e.clientY - p.y;
+    if (Math.abs(dx) > PAN_THRESHOLD || Math.abs(dy) > PAN_THRESHOLD) p.moved = true;
+    if (!p.moved) return;
+    if (wide) e.currentTarget.scrollLeft = p.left - dx;
+    if (p.scroller) p.scroller.scrollTop = p.top - dy;
   };
   const endPan = () => {
     if (!pan.current) return;
@@ -314,8 +347,9 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
         role={editable ? "button" : undefined}
         tabIndex={editable ? 0 : undefined}
         aria-label={editable ? "Mermaid 다이어그램 편집" : "Mermaid 다이어그램"}
-        title={editable ? (pannable ? "클릭해서 편집, 끌어서 좌우 이동" : "클릭해서 편집") : pannable ? "끌어서 좌우 이동" : undefined}
+        title={editable ? (pannable ? "클릭해서 편집, 끌어서 이동" : "클릭해서 편집") : pannable ? "끌어서 이동" : undefined}
         onClick={onClick}
+        onPointerEnter={(e) => checkTall(e.currentTarget)}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPan}
