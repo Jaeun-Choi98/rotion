@@ -220,11 +220,16 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const view = useMermaidSvg(code, 0, renderWidth);
   const preview = useMermaidSvg(draft, 300, renderWidth);
 
-  // 확대·축소나 다시 그린 직후에도 화면보다 긴지 다시 재서 커서(손 모양)를 바로 맞춘다
+  // 확대·축소, 다시 그리기, 창 크기 변경 직후에도 화면보다 긴지 다시 재서 커서(손 모양)를 바로 맞춘다
   useLayoutEffect(() => {
     if (!viewEl) return;
-    const next = isTallerThanScreen(viewEl);
-    setTall((prev) => (prev === next ? prev : next));
+    const measure = () => {
+      const next = isTallerThanScreen(viewEl);
+      setTall((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
   }, [viewEl, zoomSetting, view, viewWidth]);
 
   const commit = (value: string) => {
