@@ -55,6 +55,53 @@ function Diagram({ state, emptyText }: { state: RenderState; emptyText: string }
   }
 }
 
+const INDENT = "  ";
+
+/**
+ * Tab: 커서 위치에 들여쓰기를 넣거나, 여러 줄을 선택했으면 그 줄들을 들여쓴다.
+ * Shift+Tab: 커서가 있는 줄(또는 선택한 줄들)의 들여쓰기를 한 단계 뺀다.
+ * execCommand("insertText") 로 바꿔야 브라우저 되돌리기(Ctrl+Z)와 onChange 가 그대로 동작한다.
+ */
+function indentLines(textarea: HTMLTextAreaElement, outdent: boolean) {
+  const { value, selectionStart: start, selectionEnd: end } = textarea;
+
+  if (!outdent && start === end) {
+    document.execCommand("insertText", false, INDENT);
+    return;
+  }
+
+  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  // 선택이 다음 줄 맨 앞에서 끝나면 그 줄은 포함하지 않는다
+  const lastChar = end > start && value[end - 1] === "\n" ? end - 1 : end;
+  const nextBreak = value.indexOf("\n", lastChar);
+  const lineEnd = nextBreak === -1 ? value.length : nextBreak;
+  const lines = value.slice(lineStart, lineEnd).split("\n");
+
+  let firstDelta = 0;
+  let totalDelta = 0;
+  const changed = lines.map((line, i) => {
+    let delta: number;
+    let next: string;
+    if (outdent) {
+      const removed = line.match(/^( {1,2}|\t)/)?.[0].length ?? 0;
+      next = line.slice(removed);
+      delta = -removed;
+    } else {
+      next = INDENT + line;
+      delta = INDENT.length;
+    }
+    if (i === 0) firstDelta = delta;
+    totalDelta += delta;
+    return next;
+  });
+  if (totalDelta === 0) return;
+
+  textarea.setSelectionRange(lineStart, lineEnd);
+  document.execCommand("insertText", false, changed.join("\n"));
+  const newStart = Math.max(lineStart, start + firstDelta);
+  textarea.setSelectionRange(start === end ? newStart : lineStart, start === end ? newStart : end + totalDelta);
+}
+
 interface MermaidViewProps {
   code: string;
   editable: boolean;
@@ -73,8 +120,12 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
     if (!editing) setDraft(code);
   }, [code, editing]);
 
+  // 편집을 열면 커서를 코드 끝에 둔다
   useEffect(() => {
-    if (editing) textareaRef.current?.focus();
+    const textarea = textareaRef.current;
+    if (!editing || !textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
   }, [editing]);
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
@@ -119,6 +170,10 @@ export function MermaidView({ code, editable, onChange }: MermaidViewProps) {
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape") close();
+              if (e.key === "Tab" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                indentLines(e.currentTarget, e.shiftKey);
+              }
             }}
             onPaste={(e) => e.stopPropagation()}
             onBlur={() => commit(draft)}

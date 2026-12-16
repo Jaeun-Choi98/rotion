@@ -189,6 +189,17 @@ button:disabled {
 }
 
 /* 미디어 블록 업로드/임베드 창: BlockNote(ariakit) 기본 스타일을 토큰 기준으로 맞춘다 */
+/* 블록이 선택되면 에디터가 .ProseMirror-hideselection 으로 커서와 선택 영역을 투명하게 만든다.
+   블록 안의 입력칸(Mermaid 코드, 임베드 주소)에서는 커서와 선택 영역이 보이도록 되돌린다 */
+.ProseMirror-hideselection :is(input, textarea) {
+  caret-color: auto;
+}
+
+.ProseMirror-hideselection :is(input, textarea)::selection {
+  background: Highlight;
+  color: HighlightText;
+}
+
 .bn-ariakit .bn-ak-wrapper.bn-panel {
   width: 320px;
   gap: var(--space-2);
