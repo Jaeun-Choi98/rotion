@@ -1,7 +1,20 @@
+/* 상단 바는 고정, 그 아래만 스크롤 */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .navbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 10;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);

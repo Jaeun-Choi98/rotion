@@ -312,17 +312,19 @@ function DocumentPageInner({
 
   if (load.kind === "loading") {
     return (
-      <>
+      <div className={styles.page}>
         <div className={styles.navbar}>{sidebarButton}</div>
-        <div className="state-message">불러오는 중...</div>
-      </>
+        <div className={styles.scroll}>
+          <div className="state-message">불러오는 중...</div>
+        </div>
+      </div>
     );
   }
   if (load.kind === "error" || !doc) {
     return (
-      <>
+      <div className={styles.page}>
         <div className={styles.navbar}>{sidebarButton}</div>
-        <div className="state-message error" role="alert">
+        <div className={`${styles.scroll} state-message error`} role="alert">
           {load.kind === "error" ? load.message : "문서를 불러오지 못했습니다."}
           <div style={{ marginTop: "var(--space-4)" }}>
             {load.kind === "error" && load.notFound ? (
@@ -343,7 +345,7 @@ function DocumentPageInner({
             )}
           </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -351,7 +353,8 @@ function DocumentPageInner({
   const displayTitle = toDisplayTitle(title);
 
   return (
-    <>
+    <div className={styles.page}>
+      {/* 상단 바는 스크롤 영역 밖에 둔다. 끌어서 선택할 때 상단 바 위로 올리면 브라우저가 천천히 자동 스크롤한다 */}
       <div className={styles.navbar}>
         {sidebarButton}
         <span className={`${styles.navTitle} truncate`} title={displayTitle}>
@@ -433,50 +436,52 @@ function DocumentPageInner({
         </div>
       </div>
 
-      {saveState === "conflict" && !doc.isArchived && (
-        <div className={styles.banner} role="alert">
-          <span>다른 사용자가 이 페이지를 먼저 수정해 자동 저장을 멈췄습니다. 작성한 내용은 아직 저장되지 않았습니다.</span>
-          <button type="button" className="btn" onClick={onReload}>
-            최신 내용 불러오기
-          </button>
-          <button type="button" className="btn" onClick={() => setConfirmOverwrite(true)}>
-            내 내용으로 덮어쓰기
-          </button>
-        </div>
-      )}
+      <div className={styles.scroll}>
+        {saveState === "conflict" && !doc.isArchived && (
+          <div className={styles.banner} role="alert">
+            <span>다른 사용자가 이 페이지를 먼저 수정해 자동 저장을 멈췄습니다. 작성한 내용은 아직 저장되지 않았습니다.</span>
+            <button type="button" className="btn" onClick={onReload}>
+              최신 내용 불러오기
+            </button>
+            <button type="button" className="btn" onClick={() => setConfirmOverwrite(true)}>
+              내 내용으로 덮어쓰기
+            </button>
+          </div>
+        )}
 
-      {doc.isArchived && (
-        <div className={styles.banner} role="status">
-          <span>이 페이지는 휴지통에 있습니다.</span>
-          <button type="button" className="btn" onClick={handleRestore}>
-            복원
-          </button>
-          <button type="button" className="btn btn-danger" onClick={() => setConfirmRemove(true)}>
-            영구 삭제
-          </button>
-        </div>
-      )}
+        {doc.isArchived && (
+          <div className={styles.banner} role="status">
+            <span>이 페이지는 휴지통에 있습니다.</span>
+            <button type="button" className="btn" onClick={handleRestore}>
+              복원
+            </button>
+            <button type="button" className="btn btn-danger" onClick={() => setConfirmRemove(true)}>
+              영구 삭제
+            </button>
+          </div>
+        )}
 
-      <div className={`${styles.content} ${pageWidthClass(styles, doc.width)}`}>
-        <textarea
-          ref={titleRef}
-          className={styles.title}
-          rows={1}
-          placeholder="제목 없음"
-          aria-label="페이지 제목"
-          maxLength={200}
-          value={title}
-          readOnly={!editable}
-          onChange={(e) => {
-            const v = e.target.value.replace(/\n/g, " ");
-            setTitle(v);
-            schedule({ title: v });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
-          }}
-        />
-        <Editor initialContent={doc.content} editable={editable} onChange={handleContentChange} uploadFile={handleUpload} />
+        <div className={`${styles.content} ${pageWidthClass(styles, doc.width)}`}>
+          <textarea
+            ref={titleRef}
+            className={styles.title}
+            rows={1}
+            placeholder="제목 없음"
+            aria-label="페이지 제목"
+            maxLength={200}
+            value={title}
+            readOnly={!editable}
+            onChange={(e) => {
+              const v = e.target.value.replace(/\n/g, " ");
+              setTitle(v);
+              schedule({ title: v });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+          />
+          <Editor initialContent={doc.content} editable={editable} onChange={handleContentChange} uploadFile={handleUpload} />
+        </div>
       </div>
 
       {confirmOverwrite && (
@@ -500,7 +505,7 @@ function DocumentPageInner({
           onClose={() => setConfirmRemove(false)}
         />
       )}
-    </>
+    </div>
   );
 }
 
