@@ -95,6 +95,9 @@ function Diagram({ state, emptyText, zoom }: { state: RenderState; emptyText: st
   }
 }
 
+/** 이만큼(px) 이상 움직여야 끌기로 본다. 그보다 작으면 클릭(편집 열기) */
+const PAN_THRESHOLD = 4;
+
 /** .diagram 의 좌우 패딩 (var(--space-3)) */
 const DIAGRAM_PADDING = 12;
 
@@ -174,6 +177,9 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const [blockRef, blockWidth] = useContentWidth<HTMLDivElement>();
   const [viewRef, viewWidth] = useContentWidth<HTMLDivElement>();
   const [previewRef, previewWidth] = useContentWidth<HTMLDivElement>();
+  const pan = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const [panning, setPanning] = useState(false);
 
   // 외부(다른 사용자 내용 불러오기 등)에서 code 가 바뀌면 편집 중이 아닐 때 반영
   useEffect(() => {
@@ -254,7 +260,40 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
   const fitZoom = fitZoomOf(view, viewWidth);
   const zoom = fitZoom === null ? null : zoomSetting > 0 ? zoomSetting : fitZoom;
   // 맞춤 이하 배율이면 영역 안에 다 들어가므로 스크롤바를 두지 않는다 (소수점 오차로 1px 넘쳐 스크롤바가 생기지 않게)
-  const overflowX = zoom !== null && fitZoom !== null && zoom > fitZoom + 0.001 ? "auto" : "hidden";
+  const pannable = zoom !== null && fitZoom !== null && zoom > fitZoom + 0.001;
+  const overflowX = pannable ? "auto" : "hidden";
+
+  // 블록보다 넓을 때 마우스로 끌어서 좌우로 이동한다.
+  // 조금이라도 끌었으면 이어지는 click 은 무시해 편집창이 열리지 않게 한다 (그냥 클릭하면 지금처럼 편집).
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    suppressClick.current = false;
+    if (!pannable || e.button !== 0 || e.pointerType === "touch") return;
+    // 기본 동작(글자 선택 시작)을 막는다. click 은 그대로 발생한다.
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pan.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false };
+    setPanning(true);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = pan.current;
+    if (!p) return;
+    const dx = e.clientX - p.x;
+    if (Math.abs(dx) > PAN_THRESHOLD) p.moved = true;
+    if (p.moved) e.currentTarget.scrollLeft = p.left - dx;
+  };
+  const endPan = () => {
+    if (!pan.current) return;
+    suppressClick.current = pan.current.moved;
+    pan.current = null;
+    setPanning(false);
+  };
+  const onClick = () => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    if (editable) setEditing(true);
+  };
 
   const applyZoom = (next: number) => {
     setZoomSetting(next);
@@ -271,12 +310,16 @@ export function MermaidView({ code, zoom: savedZoom, editable, onChange, onZoomC
       <div
         ref={viewRef}
         className={`${styles.diagram} ${editable ? styles.diagramEditable : ""}`}
-        style={{ overflowX }}
+        style={{ overflowX, cursor: pannable ? (panning ? "grabbing" : "grab") : undefined }}
         role={editable ? "button" : undefined}
         tabIndex={editable ? 0 : undefined}
         aria-label={editable ? "Mermaid 다이어그램 편집" : "Mermaid 다이어그램"}
-        title={editable ? "클릭해서 편집" : undefined}
-        onClick={() => editable && setEditing(true)}
+        title={editable ? (pannable ? "클릭해서 편집, 끌어서 좌우 이동" : "클릭해서 편집") : pannable ? "끌어서 좌우 이동" : undefined}
+        onClick={onClick}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
         onKeyDown={(e) => {
           if (editable && e.key === "Enter") {
             e.preventDefault();
