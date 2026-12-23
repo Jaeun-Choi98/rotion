@@ -39,9 +39,9 @@ export function App() {
 
   const authed = status === "authenticated";
 
-  if (pathname === "/login" || pathname === "/signup") {
+  if (pathname === "/login") {
     if (authed) return <Redirect to="/documents" />;
-    return <AuthPage key={pathname} mode={pathname === "/login" ? "login" : "signup"} />;
+    return <AuthPage />;
   }
 
   if (pathname === "/") return <Redirect to={authed ? "/documents" : "/login"} />;

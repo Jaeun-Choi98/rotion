@@ -1,7 +1,7 @@
 // 백엔드 response 패키지(UserResponse, WorkspaceResponse, DocumentResponse, TeamResponse)와 필드명을 맞춘다.
+// 원래 로그인 ID 는 서버에 해시로만 저장되므로 화면에 표시할 수 없다.
 export interface User {
   id: string;
-  username: string;
   name: string;
   role: "admin" | "user";
 }
@@ -39,10 +39,10 @@ export interface Team {
   createdAt: string;
 }
 
-// 관리자 사용자 목록 (response.AdminUserResponse)
+// 관리자 사용자 목록 (response.AdminUserResponse). 사용자 관리 API 는 idHash 로, 팀 구성원은 id 로 지정한다.
 export interface AdminUser {
+  idHash: string;
   id: string;
-  username: string;
   name: string;
   createdAt: string;
 }

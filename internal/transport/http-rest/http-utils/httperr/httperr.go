@@ -18,6 +18,7 @@ const (
 	FORBIDDEN_CODE    = http.StatusForbidden
 	CONFLICT_CODE     = http.StatusConflict
 	TOO_LARGE_CODE    = http.StatusRequestEntityTooLarge
+	TOO_MANY_CODE     = http.StatusTooManyRequests
 	INNER_ERROR_CODE  = http.StatusInternalServerError
 )
 
@@ -29,6 +30,7 @@ var (
 	FORBIDDEN    = NewHttpError(FORBIDDEN_CODE)
 	CONFLICT     = NewHttpError(CONFLICT_CODE)
 	TOO_LARGE    = NewHttpError(TOO_LARGE_CODE)
+	TOO_MANY     = NewHttpError(TOO_MANY_CODE)
 	INNER_ERROR  = NewHttpError(INNER_ERROR_CODE)
 )
 

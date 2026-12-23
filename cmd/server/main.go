@@ -19,7 +19,12 @@ const restartDelay = 3 * time.Second
 
 func main() {
 
-	cfg, err := config.NewConfiguration()
+	baseDir, err := config.ParseBaseDir()
+	if err != nil {
+		log.Printf("[Main] failed to resolve base dir, err: %v", err)
+		os.Exit(1)
+	}
+	cfg, err := config.NewConfiguration(baseDir)
 	if err != nil {
 		log.Printf("[Main] failed to create new configuration, err: %v", err)
 		os.Exit(1)
@@ -28,7 +33,7 @@ func main() {
 	level, levelErr := logger.ParseLevel(cfg.LogLevel)
 
 	if _, err := logger.Init(logger.Options{
-		Dir:        logger.DefaultDir,
+		Dir:        cfg.LogDir,
 		Level:      level,
 		Dump:       cfg.LogDump,
 		MaxAgeDays: logger.DefaultMaxAgeDays,
@@ -42,6 +47,7 @@ func main() {
 		logger.Warnf("[Main] %v, fallback to %s", levelErr, level)
 	}
 	logger.Infof("[Main] log level: %s, dump: %v", level, cfg.LogDump)
+	logger.Infof("[Main] base dir: %s", cfg.BaseDir)
 
 	var code int
 	switch cfg.DeployMode {

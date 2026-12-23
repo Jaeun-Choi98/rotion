@@ -3,29 +3,32 @@ package service
 import (
 	"errors"
 	"io"
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 )
 
 var (
 	ErrInvalidInput     = errors.New("invalid input")
 	ErrNotFound         = errors.New("not found")
 	ErrForbidden        = errors.New("forbidden")
-	ErrDuplicateUser    = errors.New("username already exists")
+	ErrDuplicateUser    = errors.New("user id already exists")
 	ErrDuplicateTeam    = errors.New("team name already exists")
-	ErrInvalidLogin     = errors.New("invalid username or password")
+	ErrInvalidLogin     = errors.New("invalid id or password")
 	ErrArchivedDocument = errors.New("document is archived")
 	ErrFileTooLarge     = errors.New("file too large")
 	ErrVersionConflict  = errors.New("document was modified by another user")
 )
 
-// Principal 은 요청한 사용자. 토큰에서 만든 경우 ID/IsAdmin 만 채워져 있다.
+// Principal 은 요청한 사용자. 세션에서 만든 경우 ID/IsAdmin 만 채워져 있다.
+// ID 는 일반 사용자의 내부 식별자(uuid) 또는 config.AdminID.
 type Principal struct {
-	ID       string
-	Username string
-	Name     string
-	IsAdmin  bool
-	// 일반 사용자의 현재 세션 버전 (토큰 발급용)
-	SessionVersion int
+	ID      string
+	Name    string
+	IsAdmin bool
+}
+
+// SessionRevoker 는 사용자의 로그인 세션을 모두 끊는다 (사용자 삭제, 비밀번호 재설정).
+type SessionRevoker interface {
+	DeleteUser(userID string) int
 }
 
 const (
@@ -66,11 +69,8 @@ type UpdateDocumentInput struct {
 
 type APIServcieInterface interface {
 	// 인증
-	Signup(username, name, password string) (Principal, error)
-	Login(username, password string) (Principal, error)
+	Login(id, password string) (Principal, error)
 	GetPrincipal(id string, isAdmin bool) (Principal, error)
-	// ValidateSession 은 토큰의 사용자가 아직 존재하고 세션 버전이 유효한지 확인한다 (삭제/비밀번호 초기화 시 즉시 로그아웃).
-	ValidateSession(id string, isAdmin bool, sessionVersion int) bool
 
 	// 워크스페이스
 	ListWorkspaces(p Principal) []Workspace
@@ -96,10 +96,11 @@ type APIServcieInterface interface {
 	// CleanupUploads 는 삭제한 개수와 크기(바이트)를 돌려준다.
 	CleanupUploads(p Principal, ids []string) (int, int64, error)
 
-	// 관리자
+	// 사용자 관리 (관리자). 사용자는 idHash 로 지정한다.
 	ListUsers(p Principal) ([]entity.User, error)
-	DeleteUser(p Principal, userID string) error
-	ResetPassword(p Principal, userID, newPassword string) error
+	AddUser(p Principal, name, id, password string) (entity.User, error)
+	DeleteUser(p Principal, idHash string) error
+	ResetPassword(p Principal, idHash, newPassword string) error
 	ListTeams(p Principal) ([]entity.Team, error)
 	CreateTeam(p Principal, name string, memberIDs []string) (entity.Team, error)
 	UpdateTeam(p Principal, teamID string, name *string, memberIDs *[]string) (entity.Team, error)

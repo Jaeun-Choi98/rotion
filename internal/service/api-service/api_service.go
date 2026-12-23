@@ -1,27 +1,34 @@
 package service
 
 import (
+	"errors"
 	"rotion/internal/config"
-	dbhandler "rotion/internal/db/db-handler"
-	"rotion/internal/db/entity"
-	"rotion/internal/infra/password"
+	"rotion/internal/repository/entity"
+	"rotion/internal/repository/repo"
 	"rotion/internal/service"
-	"strings"
 
 	"github.com/Jaeun-Choi98/modules/logger"
 )
 
 type APIService struct {
-	Dao    dbhandler.DBHandlerInterface
-	Config *config.Configuration
+	Dao      repo.DBHandlerInterface
+	Users    repo.UserStore
+	Auth     *config.AuthConfig
+	Sessions service.SessionRevoker
+	Config   *config.Configuration
 }
 
-func NewAPIService(dao dbhandler.DBHandlerInterface, cfg *config.Configuration) (service.APIServcieInterface, error) {
+func NewAPIService(stores *repo.Stores, sessions service.SessionRevoker, cfg *config.Configuration) (service.APIServcieInterface, error) {
 	a := &APIService{
-		Dao:    dao,
-		Config: cfg,
+		Dao:      stores.Data,
+		Users:    stores.Users,
+		Auth:     cfg.Auth,
+		Sessions: sessions,
+		Config:   cfg,
 	}
-	a.checkAdminConfig()
+	if err := a.checkAdminConfig(); err != nil {
+		return nil, err
+	}
 	if err := a.migrateLegacyDocuments(); err != nil {
 		return nil, err
 	}
@@ -32,26 +39,17 @@ func (a *APIService) Close() error {
 	return a.Dao.Close()
 }
 
-func (a *APIService) checkAdminConfig() {
-	if config.AdminPasswordHash == "" {
-		logger.Infoln("[Service] admin password hash is not set, admin login disabled")
-		return
+// checkAdminConfig 는 관리자와 ID 가 같은 일반 사용자가 있는지 확인한다 (있으면 관리자 로그인이 우선한다).
+func (a *APIService) checkAdminConfig() error {
+	_, err := a.Users.FindByIDHash(a.Auth.Admin.IDHash)
+	switch {
+	case err == nil:
+		logger.Warnf("[Service] a user has the same id as admin; admin login takes precedence")
+	case !errors.Is(err, repo.ErrNotFound):
+		return err
 	}
-	if !password.IsValidHash(config.AdminPasswordHash) {
-		logger.Errorf("[Service] admin password hash is malformed, admin login disabled")
-		return
-	}
-	if password.Verify(config.AdminPasswordHash, config.DefaultAdminPassword) {
-		logger.Warnf("[Service] admin is using the default password; inject a new hash at build time before production use")
-	}
-	a.Dao.ReadUsers(func(users map[string]*entity.User) {
-		for _, u := range users {
-			if strings.EqualFold(u.Username, config.AdminUsername) {
-				logger.Warnf("[Service] user '%s' has the same username as admin; admin login takes precedence", u.Username)
-			}
-		}
-	})
-	logger.Infof("[Service] admin login enabled (username: %s)", config.AdminUsername)
+	logger.Infof("[Service] admin login enabled (name: %s)", a.Auth.Admin.Name)
+	return nil
 }
 
 // migrateLegacyDocuments 는 워크스페이스 도입 전 문서(userId 만 있음)를 개인 워크스페이스로 옮긴다.

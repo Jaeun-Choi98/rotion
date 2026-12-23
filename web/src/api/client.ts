@@ -17,6 +17,7 @@ export const RESULT = {
   INVALID_LOGIN: 100,
   DUPLICATE_USER: 102,
   DUPLICATE_TEAM: 103,
+  TOO_MANY_LOGIN: 104,
 } as const;
 
 const MESSAGES: Record<number, string> = {
@@ -27,9 +28,10 @@ const MESSAGES: Record<number, string> = {
   [RESULT.ARCHIVED_DOCUMENT]: "휴지통에 있는 문서는 수정할 수 없습니다.",
   [RESULT.VERSION_CONFLICT]: "다른 사용자가 먼저 수정했습니다.",
   [RESULT.FILE_TOO_LARGE]: "파일이 너무 큽니다.",
-  [RESULT.INVALID_LOGIN]: "아이디 또는 비밀번호가 올바르지 않습니다.",
-  [RESULT.DUPLICATE_USER]: "이미 사용 중인 아이디입니다.",
+  [RESULT.INVALID_LOGIN]: "ID 또는 비밀번호가 올바르지 않습니다.",
+  [RESULT.DUPLICATE_USER]: "이미 사용 중인 ID입니다.",
   [RESULT.DUPLICATE_TEAM]: "이미 사용 중인 팀 이름입니다.",
+  [RESULT.TOO_MANY_LOGIN]: "로그인에 여러 번 실패했습니다. 1분 후 다시 시도해 주세요.",
 };
 
 export class ApiError extends Error {

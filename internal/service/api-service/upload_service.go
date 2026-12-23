@@ -5,8 +5,8 @@ import (
 	"io"
 	"mime"
 	"path/filepath"
-	dbhandler "rotion/internal/db/db-handler"
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
+	"rotion/internal/repository/repo"
 	"rotion/internal/service"
 	"strings"
 	"time"
@@ -46,7 +46,7 @@ func (a *APIService) UploadFile(p service.Principal, docID, name string, r io.Re
 	}
 
 	size, err := a.Dao.SaveUploadFile(up.ID, r, int64(a.Config.MaxUploadMB)<<20)
-	if errors.Is(err, dbhandler.ErrTooLarge) {
+	if errors.Is(err, repo.ErrTooLarge) {
 		return entity.Upload{}, service.ErrFileTooLarge
 	}
 	if err != nil {

@@ -36,7 +36,7 @@ internal/
 ├── transport/
 │   ├── http-rest/     # controller, middleware, request, response
 │   └── tcp/
-├── db/                # db-handler(maria, oracle), entity
+├── repository/        # repo(maria, oracle), entity
 ├── infra/cache/       # 인메모리 캐시
 ├── worker/            # 백그라운드 작업
 └── logger/
@@ -77,7 +77,7 @@ internal/
 | 범용 유틸 | `utils` |
 
 - 모듈에 없는 기능이 필요하면 구현 전에 알린다
-- 폐쇄망 빌드를 위해 Go 의존성은 vendoring 또는 내부 프록시 기준으로 관리한다. 새 외부 Go 모듈 추가 전 확인받는다
+- 빌드는 인터넷이 되는 개발 장비에서 하고, 폐쇄망에는 빌드 결과물(바이너리, `cmd/server/build/`)만 가져간다. Go 의존성은 `go.mod`/`go.sum`으로 관리하며 `vendor/`는 만들지 않는다. 새 외부 Go 모듈 추가 전 확인받는다
 
 ### API 규칙
 - 에러는 `ctx.Error(httperr...)`로 넘겨 에러 미들웨어가 처리하게 한다
@@ -107,7 +107,7 @@ internal/
 ### 폴더 구조 (기본값, 프로젝트에 기존 구조가 있으면 그것을 따름)
 
 ```
-src/
+web/
 ├── api/          # fetch 래퍼, API 호출 함수, 응답 타입
 ├── components/   # 재사용 컴포넌트
 ├── pages/        # 라우트 단위 화면
@@ -119,7 +119,7 @@ src/
 
 ### API 연동
 
-- 백엔드 `BaseResponse` 형식에 맞춘 공용 응답 타입과 fetch 래퍼를 `src/api/`에 하나만 둔다
+- 백엔드 `BaseResponse` 형식에 맞춘 공용 응답 타입과 fetch 래퍼를 `web/api/`에 하나만 둔다
 - `result` 코드가 성공이 아니면 공통 에러 처리로 넘긴다
 - 백엔드 응답 JSON의 실제 필드명을 확인하고 타입을 작성한다 (추측 금지)
 - 401 응답 시 로그인 화면으로 이동하는 처리를 공통 래퍼에서 한다

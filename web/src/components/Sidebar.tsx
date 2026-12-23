@@ -216,9 +216,8 @@ export function Sidebar({ activeId, onCollapse, onOpenSearch }: SidebarProps) {
           }
         >
           <div role="menu" aria-label="워크스페이스">
-            <div className={styles.menuAccount} title={user ? `${user.name} (${user.username})` : undefined}>
+            <div className={styles.menuAccount} title={user?.name}>
               <span className="truncate">{user?.name}</span>
-              <span className="truncate muted">{user?.username}</span>
             </div>
             <WorkspaceGroup
               label={isAdmin ? "사용자" : "개인"}

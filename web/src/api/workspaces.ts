@@ -7,15 +7,19 @@ export function listWorkspaces(signal?: AbortSignal) {
 
 // 관리자 전용
 export function listUsers(signal?: AbortSignal) {
-  return request<AdminUser[]>("/api/admin/users", { signal });
+  return request<AdminUser[]>("/api/users", { signal });
 }
 
-export function deleteUser(id: string) {
-  return request<null>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+export function addUser(name: string, id: string, password: string) {
+  return request<AdminUser>("/api/users", { method: "POST", body: { name, id, password } });
 }
 
-export function resetPassword(id: string, password: string) {
-  return request<null>(`/api/admin/users/${encodeURIComponent(id)}/password`, { method: "PUT", body: { password } });
+export function deleteUser(idHash: string) {
+  return request<null>(`/api/users/${encodeURIComponent(idHash)}`, { method: "DELETE" });
+}
+
+export function resetPassword(idHash: string, password: string) {
+  return request<null>(`/api/users/${encodeURIComponent(idHash)}/password`, { method: "PUT", body: { password } });
 }
 
 export function listTeams(signal?: AbortSignal) {

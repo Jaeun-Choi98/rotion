@@ -2,7 +2,7 @@ package service
 
 import (
 	"math"
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"sort"
 	"time"

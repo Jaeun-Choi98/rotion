@@ -46,10 +46,9 @@
   vertical-align: middle;
 }
 
-.colName { width: 30%; }
-.colUsername { width: 22%; }
-.colDate { width: 22%; }
-.colActions { width: 26%; }
+.colName { width: 40%; }
+.colDate { width: 28%; }
+.colActions { width: 32%; }
 
 .actions {
   display: flex;
@@ -68,7 +67,7 @@
   color: var(--color-danger);
 }
 
-/* 비밀번호 초기화 모달 */
+/* 사용자 추가, 비밀번호 재설정 모달 */
 .form {
   display: flex;
   flex-direction: column;

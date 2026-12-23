@@ -21,6 +21,8 @@ var (
 	INVALID_LOGIN  = NewBaseResponse(100)
 	DUPLICATE_USER = NewBaseResponse(102)
 	DUPLICATE_TEAM = NewBaseResponse(103)
+	// 같은 IP 에서 로그인에 연속으로 실패해 잠시 막힘
+	TOO_MANY_LOGIN = NewBaseResponse(104)
 )
 
 func NewBaseResponse(result int) *BaseResponse {

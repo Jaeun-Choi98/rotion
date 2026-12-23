@@ -1,22 +1,23 @@
 package response
 
 import (
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"time"
 )
 
+// UserResponse 는 로그인한 본인 정보. 원래 로그인 ID 는 저장하지 않으므로 없다.
 type UserResponse struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	Name     string `json:"name"`
-	Role     string `json:"role"` // "admin" | "user"
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Role string `json:"role"` // "admin" | "user"
 }
 
-// AdminUserResponse 는 관리자 사용자 목록용
+// AdminUserResponse 는 관리자용 사용자 목록. idHash 는 관리자 API 에서만 돌려주고, pwdHash 는 돌려주지 않는다.
+// id 는 팀 구성원/워크스페이스가 참조하는 내부 식별자.
 type AdminUserResponse struct {
+	IDHash    string    `json:"idHash"`
 	ID        string    `json:"id"`
-	Username  string    `json:"username"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -57,13 +58,17 @@ func ToPrincipalResponse(p service.Principal) UserResponse {
 	if p.IsAdmin {
 		role = "admin"
 	}
-	return UserResponse{ID: p.ID, Username: p.Username, Name: p.Name, Role: role}
+	return UserResponse{ID: p.ID, Name: p.Name, Role: role}
+}
+
+func ToAdminUserResponse(u entity.User) AdminUserResponse {
+	return AdminUserResponse{IDHash: u.IDHash, ID: u.ID, Name: u.Name, CreatedAt: u.CreatedAt}
 }
 
 func ToUserListResponse(list []entity.User) []AdminUserResponse {
 	result := make([]AdminUserResponse, 0, len(list))
 	for _, u := range list {
-		result = append(result, AdminUserResponse{ID: u.ID, Username: u.Username, Name: u.Name, CreatedAt: u.CreatedAt})
+		result = append(result, ToAdminUserResponse(u))
 	}
 	return result
 }

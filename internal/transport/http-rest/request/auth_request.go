@@ -1,13 +1,13 @@
 package request
 
-type SignupRequest struct {
-	Username string `json:"username" binding:"required"`
-	Name     string `json:"name" binding:"required"`
+type LoginRequest struct {
+	ID       string `json:"id" binding:"required"`
 	Password string `json:"password" binding:"required"`
 }
 
-type LoginRequest struct {
-	Username string `json:"username" binding:"required"`
+type AddUserRequest struct {
+	Name     string `json:"name" binding:"required"`
+	ID       string `json:"id" binding:"required"`
 	Password string `json:"password" binding:"required"`
 }
 

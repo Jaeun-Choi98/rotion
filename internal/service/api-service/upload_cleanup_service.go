@@ -2,7 +2,7 @@ package service
 
 import (
 	"regexp"
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"sort"
 	"time"

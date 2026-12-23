@@ -1,7 +1,7 @@
 package service
 
 import (
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"sort"
 	"strings"

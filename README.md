@@ -4,7 +4,7 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
 
 ## Features
 
-- Sign up / log in (JWT cookie, users isolated from each other)
+- Log in (server-side session cookie, users isolated from each other). Accounts are created by the admin; there is no self sign-up. Follows `AUTH.md`.
 - Nested page tree (sidebar), block editor (BlockNote: slash menu, drag, formatting toolbar)
 - Autosave (500ms debounce)
 - Search (Ctrl/⌘ + K)
@@ -35,50 +35,77 @@ A Notion-style document editor modeled on Zotion. Go (Gin) backend + React SPA, 
 
 ## Running
 
+`env.ini`, `data/`, `build/` and `log/` are resolved from the folder that holds the server executable, not the working
+directory (so it works the same as a service / task-scheduler job). Pass `-base-dir <dir>` to override, e.g. with `go run`,
+which builds the executable in a temp folder.
+
 ```bash
-# 1. Build the frontend (output: cmd/server/build)
-cd web && npm install && npm run build
+# 1. Admin account file (once; see "Admin account")
+go run ./cmd/authgen
 
-# 2. Config
-cp example.env.ini cmd/server/env.ini   # JWT_SECRET is required
+# 2. Build the frontend (output: cmd/server/build)
+cd web && npm install && npm run build && cd ..
 
-# 3. Run the server (from cmd/server)
-cd cmd/server && go run .
+# 3. Config
+cp example.env.ini cmd/server/env.ini
+
+# 4. Run the server
+cd cmd/server && go run . -base-dir .
 # → http://localhost:8080
 ```
 
+Deploying to the closed network: build on a machine with internet access and copy only the executable,
+`env.ini` and `build/` into one folder. `data/` is created next to them.
+
 ## Admin account
 
-The admin is not stored in any data file. The username and PBKDF2 password hash are compiled into the binary
-(`internal/config/admin.go`). If `AdminPasswordHash` is empty, admin login is disabled.
-
-**Default: `admin` / `admin1234`.** The server logs a warning at startup while the default password is in use.
-Inject your own hash (below) for any real deployment.
+The admin is not stored in any data file. `internal/config/auth.json` is embedded into the binary with `go:embed`
+(format: `internal/config/auth.example.json`). It holds no plaintext: `idHash` = HMAC-SHA256(`idHashKey`, normalized id),
+`pwdHash` = bcrypt (cost 12). `auth.json` is git-ignored and must exist to build. There is no default password.
 
 ```bash
-# 1. Generate the hash
-go run ./cmd/hashpw            # or: printf '%s' 'password' | go run ./cmd/hashpw
-
-# 2a. Inject at build time (keeps the value out of source; single quotes required because of `$`)
-go build -ldflags "-X 'rotion/internal/config.AdminPasswordHash=<hash>'" -o rotion ./cmd/server
-
-# 2b. Or hardcode it in internal/config/admin.go: AdminPasswordHash = "<hash>"
+go run ./cmd/authgen            # prompts for the admin ID and password on stdin (input is visible)
+printf '%s\n%s\n' 'admin' 'password' | go run ./cmd/authgen -name "관리자"
 ```
 
-- Username defaults to `admin` (override with `-X 'rotion/internal/config.AdminUsername=...'`). Regular users can't sign up with it.
-- Changing the admin password requires a rebuild. Admin sessions issued before the change stay valid until the JWT expires.
+- The server refuses to start if `auth.json` is empty or still has the example values.
+- Changing the admin ID or password: run `authgen` again and rebuild. It keeps the existing `idHashKey`.
+  **Never change `idHashKey` after going live**: every user ID in `user.json` is derived from it.
 - Team management: workspace menu (top of sidebar) → 팀 관리. Deleting a team permanently deletes all pages in its workspace.
-- User management: workspace menu → 사용자 관리. Deleting a user or resetting their password logs them out immediately
-  (each user has a `sessionVersion`; tokens carrying an old version or a deleted user's id are rejected).
+- User management: workspace menu → 사용자 관리. Add a user with name, ID and password (entered twice). The original ID is
+  stored only as a hash, so it can't be shown afterwards. Deleting a user or resetting their password ends their sessions immediately.
 
-Development: run `go run .` and `cd web && npm run dev` at the same time. Vite (5173) proxies `/api` to 8080.
+Login and sessions:
+- IDs are trimmed and lower-cased before hashing; passwords are used as typed (8 chars or more, 72 bytes or less — a Korean character is 3 bytes).
+- Any failure returns 401 "ID 또는 비밀번호가 올바르지 않습니다.". 5 failures in a row from one IP → 429 for 1 minute.
+  The client IP is the TCP peer address (`X-Forwarded-For` is not trusted).
+- Sessions live in server memory (32-byte random token, cookie `session`: `HttpOnly`, `SameSite=Strict`, `Path=/`,
+  `Secure` when `[AUTH] COOKIE_SECURE`). They expire after `[AUTH] SESSION_HOURS` (default 8). Restarting the server logs everyone out.
+
+Development: run `go run . -base-dir .` (in `cmd/server`) and `cd web && npm run dev` at the same time. Vite (5173) proxies `/api` to 8080.
+
+### Moving users from the previous version
+
+Earlier versions kept users in `data/users.json` (plaintext username, PBKDF2 password hash). The server no longer reads that file;
+it logs a warning at startup if it exists while `data/user.json` doesn't. Move the users once, with the server stopped:
+
+```bash
+go build -o migrate-users ./cmd/migrate-users   # build with the same auth.json as the server
+./migrate-users                                 # next to env.ini, or: ./migrate-users -base-dir /path/to/server
+```
+
+- Writes `data/user.json` only when it is empty or missing, then re-reads it and compares counts. Nothing is written if any user has a problem (duplicate ID, same ID as admin, unknown hash format).
+- Internal user ids are kept, so personal pages and team memberships stay linked. Passwords keep working: the old PBKDF2 hash is
+  copied and replaced with bcrypt the first time each user logs in.
+- `data/users.json` and all other data files are left untouched. It still contains plaintext usernames; delete it yourself once you've confirmed everyone can log in.
 
 ## Data storage
 
-`[STORAGE] DATA_DIR` (default `./data`):
+`[STORAGE] MODE` = `file` (default; `db` is not implemented yet and stops the server). `[STORAGE] DATADIR` (default `./data`,
+relative to the executable's folder; the old key `DATA_DIR` is still read). Follows `STORAGE.md` for file mode.
 
 ```
-data/users.json            users (passwords stored as PBKDF2-SHA256 hashes)
+data/user.json             users: name, idHash, pwdHash (bcrypt), id, createdAt (AUTH.md)
 data/teams.json            teams (name, member ids)
 data/documents.json        document metadata (workspaceId, version, ...)
 data/contents/{id}.json    document body (BlockNote JSON)
@@ -96,15 +123,19 @@ Attachments:
   - Only files uploaded, and whose page was last edited, more than `[STORAGE] ORPHAN_GRACE_HOURS` ago (default 24, min 1) are listed. This protects uploads that haven't been autosaved yet and blocks that can still be brought back with undo.
   - On cleanup the server checks again and skips any file that became used after the list was loaded.
 
-Files are written to a temp file and then renamed, so a crash mid-write won't corrupt existing data. Only one server process may use a given `DATA_DIR`.
+Files are written to a temp file (mode 0600) and then renamed, so a crash mid-write won't corrupt existing data; a file that can't be parsed stops the server instead of being overwritten. Only one server process may use a given data folder. On Windows, restrict the folder with ACLs (0600 isn't applied).
 Documents created before workspaces existed are moved to their owner's personal workspace on startup.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | /api/auth/signup, /api/auth/login, /api/auth/logout | Auth |
-| GET | /api/auth/me | Current user incl. `role` (`data: null` when not logged in) |
+| POST | /api/auth/login | Log in `{id, password}` (401 on failure, 429 after 5 failures) |
+| POST | /api/auth/logout | Log out (login required) |
+| GET | /api/auth/me | Current user incl. `role` (401 when not logged in) |
+| GET / POST | /api/users | List users (`idHash`, `id`, `name`, `createdAt`) / add `{name, id, password}` (409 if the ID is taken or is the admin's) (admin) |
+| DELETE | /api/users/:idHash | Delete user: sessions ended, personal pages deleted, removed from teams, team pages kept (admin; admin account → 403) |
+| PUT | /api/users/:idHash/password | Reset password `{password}`; ends the user's sessions (admin; admin account → 403) |
 | GET | /api/workspaces | Workspaces the caller can use |
 | GET | /api/documents?workspaceId=&parentId= | Child pages |
 | GET | /api/documents/search?workspaceId=&q= | Search titles |
@@ -119,8 +150,5 @@ Documents created before workspaces existed are moved to their owner's personal 
 | GET | /api/files/:id | Download an attachment (login, or published page) |
 | GET | /api/admin/uploads/unused | Unused attachments (admin) |
 | POST | /api/admin/uploads/cleanup | Delete unused attachments by id (admin) |
-| GET | /api/admin/users | All users (admin) |
-| DELETE | /api/admin/users/:id | Delete user: personal pages deleted, removed from teams, team pages kept (admin) |
-| PUT | /api/admin/users/:id/password | Reset password `{password}`; ends the user's existing sessions (admin) |
 | GET / POST | /api/admin/teams | List / create teams (admin) |
 | PATCH / DELETE | /api/admin/teams/:id | Rename, replace members / delete team and its pages (admin) |

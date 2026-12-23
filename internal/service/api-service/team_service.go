@@ -1,7 +1,7 @@
 package service
 
 import (
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"slices"
 	"sort"
@@ -15,20 +15,6 @@ import (
 const maxTeamNameLength = 50
 
 // 관리자 전용 기능. 컨트롤러의 AdminOnly 미들웨어와 별개로 서비스에서도 권한을 확인한다.
-
-func (a *APIService) ListUsers(p service.Principal) ([]entity.User, error) {
-	if !p.IsAdmin {
-		return nil, service.ErrForbidden
-	}
-	result := []entity.User{}
-	a.Dao.ReadUsers(func(users map[string]*entity.User) {
-		for _, u := range users {
-			result = append(result, *u)
-		}
-	})
-	sort.Slice(result, func(i, j int) bool { return strings.ToLower(result[i].Name) < strings.ToLower(result[j].Name) })
-	return result, nil
-}
 
 func (a *APIService) ListTeams(p service.Principal) ([]entity.Team, error) {
 	if !p.IsAdmin {
@@ -152,20 +138,13 @@ func (a *APIService) DeleteTeam(p service.Principal, teamID string) error {
 // validMembers 는 중복을 제거하고, 존재하지 않는 사용자 id 가 있으면 ErrInvalidInput 을 돌려준다.
 func (a *APIService) validMembers(ids []string) ([]string, error) {
 	result := []string{}
-	var invalid bool
-	a.Dao.ReadUsers(func(users map[string]*entity.User) {
-		for _, id := range ids {
-			if _, ok := users[id]; !ok {
-				invalid = true
-				return
-			}
-			if !slices.Contains(result, id) {
-				result = append(result, id)
-			}
+	for _, id := range ids {
+		if _, err := a.Users.FindByID(id); err != nil {
+			return nil, service.ErrInvalidInput
 		}
-	})
-	if invalid {
-		return nil, service.ErrInvalidInput
+		if !slices.Contains(result, id) {
+			result = append(result, id)
+		}
 	}
 	return result, nil
 }

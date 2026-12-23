@@ -1,10 +1,13 @@
 package config
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
-	"github.com/Jaeun-Choi98/modules/logger"
 	"github.com/go-ini/ini"
 )
 
@@ -13,7 +16,15 @@ const (
 	PRODUCT = 1
 )
 
+const (
+	StorageFile = "file"
+	StorageDB   = "db"
+)
+
 type Configuration struct {
+	// 기준 폴더: env.ini, data/, build/, log/ 의 상대 경로 기준 (기본값: 실행 파일이 있는 폴더)
+	BaseDir string
+
 	// http-rest
 	RestIp   string
 	RestPort string
@@ -21,15 +32,20 @@ type Configuration struct {
 	TLS      int
 	SSLCERT  string
 	SSLKEY   string
+	// SPA 빌드 결과물 폴더
+	BuildDir string
 
 	// log - 기동 시 초기값
+	LogDir   string
 	LogLevel string
 	LogDump  bool
 
 	// deploy env
 	DeployMode int
 
-	// 파일 저장소 루트 경로
+	// 저장 방식: file | db
+	StorageMode string
+	// 파일 저장소 루트 경로 (절대 경로)
 	DataDir string
 	// 첨부 파일 1개 최대 크기(MB)
 	MaxUploadMB int
@@ -37,32 +53,66 @@ type Configuration struct {
 	OrphanGraceHours int
 
 	// 인증
-	JwtSecret        string
-	JwtExpireMinutes int
-	CookieSecure     bool
+	SessionHours int
+	CookieSecure bool
+	Auth         *AuthConfig
 }
 
-func NewConfiguration() (*Configuration, error) {
-	cfgFile, err := ini.Load("env.ini")
+// ParseBaseDir 는 -base-dir 플래그를 읽어 기준 폴더를 돌려준다.
+// 플래그가 없으면 실행 파일이 있는 폴더를 쓴다 (서비스/작업 스케줄러로 실행하면 작업 디렉터리가 달라지므로).
+// go run 은 실행 파일을 임시 폴더에 만들기 때문에 개발 중에는 -base-dir . 을 지정한다.
+func ParseBaseDir() (string, error) {
+	baseDir := flag.String("base-dir", "", "env.ini 와 data/ 가 있는 기준 폴더 (기본값: 실행 파일이 있는 폴더)")
+	flag.Parse()
+	return ResolveBaseDir(*baseDir)
+}
+
+func ResolveBaseDir(dir string) (string, error) {
+	if dir != "" {
+		return filepath.Abs(dir)
+	}
+	exe, err := os.Executable()
 	if err != nil {
-		logger.Infoln(err)
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.Dir(exe), nil
+}
+
+func NewConfiguration(baseDir string) (*Configuration, error) {
+	cfgFile, err := ini.Load(filepath.Join(baseDir, "env.ini"))
+	if err != nil {
 		return nil, err
 	}
-	cfg := initConfig(cfgFile)
-	if cfg.JwtSecret == "" {
-		return nil, fmt.Errorf("[AUTH] JWT_SECRET is empty")
+	cfg, err := initConfig(cfgFile, baseDir)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Auth, err = LoadAuth(); err != nil {
+		return nil, err
 	}
 	return cfg, nil
 }
 
-func initConfig(cfgFile *ini.File) *Configuration {
-	config := &Configuration{}
+// resolvePath 는 상대 경로를 기준 폴더 기준의 절대 경로로 바꾼다.
+func resolvePath(baseDir, p string) string {
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(baseDir, p)
+}
+
+func initConfig(cfgFile *ini.File, baseDir string) (*Configuration, error) {
+	config := &Configuration{BaseDir: baseDir}
 
 	config.RestIp = cfgFile.Section("REST").Key("IP").MustString("")
 	config.RestPort = cfgFile.Section("REST").Key("PORT").MustString("8080")
 	config.TLS = cfgFile.Section("REST").Key("TLS").MustInt(0)
-	config.SSLCERT = cfgFile.Section("REST").Key("SSLCERT").MustString("")
-	config.SSLKEY = cfgFile.Section("REST").Key("SSLKEY").MustString("")
+	config.SSLCERT = resolvePath(baseDir, cfgFile.Section("REST").Key("SSLCERT").MustString(""))
+	config.SSLKEY = resolvePath(baseDir, cfgFile.Section("REST").Key("SSLKEY").MustString(""))
+	config.BuildDir = filepath.Join(baseDir, "build")
 	corsStr := cfgFile.Section("REST").Key("CORS").MustString("")
 	var cors []string
 	for _, origin := range strings.Split(corsStr, ",") {
@@ -79,22 +129,35 @@ func initConfig(cfgFile *ini.File) *Configuration {
 
 	config.DeployMode = cfgFile.Section("DEPLOY_STAGE").Key("MODE").MustInt(TEST)
 
-	config.DataDir = cfgFile.Section("STORAGE").Key("DATA_DIR").MustString("./data")
-	config.MaxUploadMB = cfgFile.Section("STORAGE").Key("MAX_UPLOAD_MB").MustInt(20)
+	storage := cfgFile.Section("STORAGE")
+	config.StorageMode = strings.ToLower(strings.TrimSpace(storage.Key("MODE").MustString(StorageFile)))
+	if config.StorageMode != StorageFile && config.StorageMode != StorageDB {
+		return nil, fmt.Errorf("[STORAGE] MODE must be file or db, got %q", config.StorageMode)
+	}
+	// DATADIR 이 없으면 이전 키 DATA_DIR 을 읽는다 (기존 env.ini 호환)
+	dataDir := storage.Key("DATADIR").String()
+	if dataDir == "" {
+		dataDir = storage.Key("DATA_DIR").MustString("./data")
+	}
+	config.DataDir = resolvePath(baseDir, dataDir)
+	config.MaxUploadMB = storage.Key("MAX_UPLOAD_MB").MustInt(20)
 	if config.MaxUploadMB <= 0 {
 		config.MaxUploadMB = 20
 	}
-	config.OrphanGraceHours = cfgFile.Section("STORAGE").Key("ORPHAN_GRACE_HOURS").MustInt(24)
+	config.OrphanGraceHours = storage.Key("ORPHAN_GRACE_HOURS").MustInt(24)
 	if config.OrphanGraceHours < 1 {
 		config.OrphanGraceHours = 1
 	}
 
-	config.JwtSecret = cfgFile.Section("AUTH").Key("JWT_SECRET").MustString("")
-	config.JwtExpireMinutes = cfgFile.Section("AUTH").Key("JWT_EXPIRE_MINUTES").MustInt(720)
+	config.SessionHours = cfgFile.Section("AUTH").Key("SESSION_HOURS").MustInt(8)
+	if config.SessionHours < 1 {
+		return nil, errors.New("[AUTH] SESSION_HOURS must be 1 or more")
+	}
 	config.CookieSecure = cfgFile.Section("AUTH").Key("COOKIE_SECURE").MustBool(config.TLS > 0)
 
+	config.LogDir = filepath.Join(baseDir, "log")
 	config.LogLevel = cfgFile.Section("LOG").Key("LEVEL").MustString("INFO")
 	config.LogDump = cfgFile.Section("LOG").Key("DUMP").MustBool(true)
 
-	return config
+	return config, nil
 }

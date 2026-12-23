@@ -175,7 +175,7 @@ function TeamEditor({ team, users, onSaved, onDeleted }: TeamEditorProps) {
 
   const filteredUsers = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return users.filter((u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
+    return users.filter((u) => u.name.toLowerCase().includes(q));
   }, [users, filter]);
 
   const dirty =
@@ -237,23 +237,22 @@ function TeamEditor({ team, users, onSaved, onDeleted }: TeamEditorProps) {
           <input
             id="member-filter"
             className={`input ${styles.memberFilter}`}
-            placeholder="이름 또는 아이디로 찾기"
+            placeholder="이름으로 찾기"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
         {users.length === 0 ? (
-          <div className={styles.message}>가입한 사용자가 없습니다</div>
+          <div className={styles.message}>사용자가 없습니다</div>
         ) : filteredUsers.length === 0 ? (
           <div className={styles.message}>검색 결과가 없습니다</div>
         ) : (
           <ul className={styles.memberList}>
             {filteredUsers.map((u) => (
               <li key={u.id}>
-                <label className={styles.member} title={`${u.name} (${u.username})`}>
+                <label className={styles.member} title={u.name}>
                   <input type="checkbox" checked={members.has(u.id)} onChange={() => toggle(u.id)} />
                   <span className={`${styles.memberName} truncate`}>{u.name}</span>
-                  <span className="muted truncate">{u.username}</span>
                 </label>
               </li>
             ))}

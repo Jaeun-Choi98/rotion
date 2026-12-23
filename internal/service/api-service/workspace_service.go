@@ -1,7 +1,7 @@
 package service
 
 import (
-	"rotion/internal/db/entity"
+	"rotion/internal/repository/entity"
 	"rotion/internal/service"
 	"slices"
 	"sort"
@@ -21,16 +21,15 @@ func teamWorkspaceID(teamID string) string     { return teamPrefix + teamID }
 func (a *APIService) ListWorkspaces(p service.Principal) []service.Workspace {
 	var personal []service.Workspace
 	if p.IsAdmin {
-		a.Dao.ReadUsers(func(users map[string]*entity.User) {
-			for _, u := range users {
-				personal = append(personal, service.Workspace{
-					ID:   personalWorkspaceID(u.ID),
-					Type: service.WorkspacePersonal,
-					Name: u.Name + " (" + u.Username + ")",
-				})
-			}
-		})
-		sortWorkspaces(personal)
+		// 이름은 중복될 수 있으므로 저장소의 순서(이름순, 같으면 생성순)를 그대로 쓴다
+		users, _ := a.Users.List()
+		for _, u := range users {
+			personal = append(personal, service.Workspace{
+				ID:   personalWorkspaceID(u.ID),
+				Type: service.WorkspacePersonal,
+				Name: u.Name,
+			})
+		}
 	} else {
 		personal = []service.Workspace{{ID: personalWorkspaceID(p.ID), Type: service.WorkspacePersonal, Name: "개인"}}
 	}
@@ -62,9 +61,8 @@ func (a *APIService) canAccess(p service.Principal, workspaceID string) bool {
 		if !p.IsAdmin {
 			return userID == p.ID
 		}
-		exists := false
-		a.Dao.ReadUsers(func(users map[string]*entity.User) { _, exists = users[userID] })
-		return exists
+		_, err := a.Users.FindByID(userID)
+		return err == nil
 	case strings.HasPrefix(workspaceID, teamPrefix):
 		teamID := strings.TrimPrefix(workspaceID, teamPrefix)
 		allowed := false

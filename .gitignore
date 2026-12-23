@@ -11,10 +11,14 @@ go.work.sum
 !example.env.ini
 *.crt
 *.key
+# 관리자 계정 (cmd/authgen 으로 생성, auth.example.json 만 커밋)
+internal/config/auth.json
 
 # 실행 산출물
 /**/log/
 /cmd/server/data/
+data/*
+!data/db/
 /cmd/server/server
 
 # Frontend

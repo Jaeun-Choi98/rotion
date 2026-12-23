@@ -15,7 +15,7 @@ func (c *Controller) HandleListWorkspaces(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToWorkspaceListResponse(list)))
 }
 
-// GET /api/admin/users
+// GET /api/users
 func (c *Controller) HandleListUsers(ctx *gin.Context) {
 	list, err := c.ApiService.ListUsers(principal(ctx))
 	if err != nil {
@@ -25,23 +25,38 @@ func (c *Controller) HandleListUsers(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToUserListResponse(list)))
 }
 
-// DELETE /api/admin/users/:id
+// POST /api/users
+func (c *Controller) HandleAddUser(ctx *gin.Context) {
+	var req request.AddUserRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
+		return
+	}
+	u, err := c.ApiService.AddUser(principal(ctx), req.Name, req.ID, req.Password)
+	if err != nil {
+		serviceError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, response.SUCCESS.Add(response.ToAdminUserResponse(u)))
+}
+
+// DELETE /api/users/:idHash
 func (c *Controller) HandleDeleteUser(ctx *gin.Context) {
-	if err := c.ApiService.DeleteUser(principal(ctx), ctx.Param("id")); err != nil {
+	if err := c.ApiService.DeleteUser(principal(ctx), ctx.Param("idHash")); err != nil {
 		serviceError(ctx, err)
 		return
 	}
 	ctx.JSON(http.StatusOK, response.SUCCESS)
 }
 
-// PUT /api/admin/users/:id/password
+// PUT /api/users/:idHash/password
 func (c *Controller) HandleResetPassword(ctx *gin.Context) {
 	var req request.ResetPasswordRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		ctx.Error(httperr.BADREQUEST.Add(err, response.INVAILD_DATA))
 		return
 	}
-	if err := c.ApiService.ResetPassword(principal(ctx), ctx.Param("id"), req.Password); err != nil {
+	if err := c.ApiService.ResetPassword(principal(ctx), ctx.Param("idHash"), req.Password); err != nil {
 		serviceError(ctx, err)
 		return
 	}
