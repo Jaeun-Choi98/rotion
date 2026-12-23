@@ -52,18 +52,9 @@ func Hash(pw string) (string, error) {
 	return string(b), nil
 }
 
-// Verify 는 저장된 해시와 비밀번호가 일치하는지 확인한다.
-// legacy 는 이전 형식(PBKDF2) 해시로 확인했다는 뜻이며, 호출한 쪽에서 bcrypt 로 다시 저장해야 한다.
-func Verify(stored, pw string) (ok bool, legacy bool) {
-	if isLegacyHash(stored) {
-		return verifyLegacy(stored, pw), true
-	}
-	return bcrypt.CompareHashAndPassword([]byte(stored), []byte(pw)) == nil, false
-}
-
-// IsValidHash 는 bcrypt 또는 이전 형식 해시인지 확인한다.
-func IsValidHash(stored string) bool {
-	return IsBcrypt(stored) || isLegacyHash(stored)
+// Verify 는 저장된 bcrypt 해시와 비밀번호가 일치하는지 확인한다.
+func Verify(stored, pw string) bool {
+	return bcrypt.CompareHashAndPassword([]byte(stored), []byte(pw)) == nil
 }
 
 // IsBcrypt 는 bcrypt 해시인지 확인한다.

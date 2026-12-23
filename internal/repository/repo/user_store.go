@@ -143,15 +143,6 @@ func (s *userFileStore) UpdatePassword(idHash, pwdHash string) error {
 	})
 }
 
-// ReadLegacyUsers 는 이전 버전 사용자 파일을 읽기만 한다 (이전 CLI 전용). 파일이 없으면 빈 목록.
-func ReadLegacyUsers(path string) ([]entity.LegacyUser, error) {
-	var list []entity.LegacyUser
-	if err := readJSON(path, &list); err != nil {
-		return nil, err
-	}
-	return list, nil
-}
-
 // fileExists 는 경로에 파일이 있는지 확인한다.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)

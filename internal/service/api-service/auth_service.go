@@ -7,8 +7,6 @@ import (
 	"rotion/internal/repository/entity"
 	"rotion/internal/repository/repo"
 	"rotion/internal/service"
-
-	"github.com/Jaeun-Choi98/modules/logger"
 )
 
 func (a *APIService) adminPrincipal() service.Principal {
@@ -29,7 +27,7 @@ func (a *APIService) Login(id, pw string) (service.Principal, error) {
 	idHash := a.idHash(id)
 
 	if password.EqualIDHash(idHash, a.Auth.Admin.IDHash) {
-		if ok, _ := password.Verify(a.Auth.Admin.PwdHash, pw); ok {
+		if password.Verify(a.Auth.Admin.PwdHash, pw) {
 			return a.adminPrincipal(), nil
 		}
 		return service.Principal{}, service.ErrInvalidLogin
@@ -43,28 +41,10 @@ func (a *APIService) Login(id, pw string) (service.Principal, error) {
 	if err != nil {
 		return service.Principal{}, err
 	}
-	ok, legacy := password.Verify(u.PwdHash, pw)
-	if !ok {
+	if !password.Verify(u.PwdHash, pw) {
 		return service.Principal{}, service.ErrInvalidLogin
 	}
-	if legacy {
-		a.upgradePasswordHash(u, pw)
-	}
 	return userPrincipal(u), nil
-}
-
-// upgradePasswordHash 는 이전 형식(PBKDF2)으로 옮겨온 비밀번호를 로그인 성공 시 bcrypt 로 다시 저장한다.
-// 실패해도 로그인은 막지 않는다 (다음 로그인에서 다시 시도).
-func (a *APIService) upgradePasswordHash(u entity.User, pw string) {
-	hash, err := password.Hash(pw)
-	if err == nil {
-		err = a.Users.UpdatePassword(u.IDHash, hash)
-	}
-	if err != nil {
-		logger.Errorf("[Service] failed to upgrade password hash to bcrypt (name: %s): %v", u.Name, err)
-		return
-	}
-	logger.Infof("[Service] password hash upgraded to bcrypt (name: %s)", u.Name)
 }
 
 // GetPrincipal 은 세션의 id/권한으로 현재 사용자 정보를 돌려준다.

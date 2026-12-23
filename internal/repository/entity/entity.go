@@ -8,19 +8,9 @@ type User struct {
 	Name    string `json:"name"`   // 표시용, 중복될 수 있음
 	IDHash  string `json:"idHash"` // HMAC-SHA256(idHashKey, 정규화한 ID). 사용자 식별 키
 	PwdHash string `json:"pwdHash"`
-	// ID 는 문서/팀이 참조하는 내부 식별자(uuid). 이전 버전 데이터와 연결하기 위해 유지한다.
-	// 없으면 IDHash 를 쓴다.
+	// ID 는 문서/팀이 참조하는 내부 식별자(uuid). 없으면 IDHash 를 쓴다.
 	ID        string    `json:"id,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
-}
-
-// LegacyUser 는 이전 버전의 사용자 파일(DATA_DIR/users.json) 형식. 이전 CLI(cmd/migrate-users)에서만 읽는다.
-type LegacyUser struct {
-	ID           string    `json:"id"`
-	Username     string    `json:"username"`
-	Name         string    `json:"name"`
-	PasswordHash string    `json:"passwordHash"`
-	CreatedAt    time.Time `json:"createdAt"`
 }
 
 // Team 은 여러 사용자가 하나의 워크스페이스를 공유하는 그룹. 관리자만 생성/수정한다.

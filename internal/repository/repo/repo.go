@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	UserFileName       = "user.json"
-	LegacyUserFileName = "users.json"
+	UserFileName = "user.json"
 )
 
 // Stores 는 서비스가 쓰는 저장소 묶음.
@@ -33,24 +32,10 @@ func NewStores(cfg *config.Configuration) (*Stores, error) {
 		if err != nil {
 			return nil, err
 		}
-		warnLegacyUsers(cfg.DataDir, userPath)
 		return &Stores{Users: users, Data: data}, nil
 	case config.StorageDB:
 		return nil, fmt.Errorf("[STORAGE] MODE=db is not supported yet; use MODE=file")
 	default:
 		return nil, fmt.Errorf("[STORAGE] unknown MODE: %q", cfg.StorageMode)
 	}
-}
-
-// warnLegacyUsers 는 이전 버전 사용자 파일만 있고 새 파일이 없으면 이전 CLI 실행을 안내한다. 자동으로 옮기지 않는다.
-func warnLegacyUsers(dataDir, userPath string) {
-	if fileExists(userPath) {
-		return
-	}
-	legacy, err := ReadLegacyUsers(filepath.Join(dataDir, LegacyUserFileName))
-	if err != nil || len(legacy) == 0 {
-		return
-	}
-	logger.Warnf("[DB] %s has %d users from the previous version but %s does not exist. "+
-		"Those users cannot log in until you run 'migrate-users'.", LegacyUserFileName, len(legacy), UserFileName)
 }

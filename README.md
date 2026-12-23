@@ -84,21 +84,6 @@ Login and sessions:
 
 Development: run `go run . -base-dir .` (in `cmd/server`) and `cd web && npm run dev` at the same time. Vite (5173) proxies `/api` to 8080.
 
-### Moving users from the previous version
-
-Earlier versions kept users in `data/users.json` (plaintext username, PBKDF2 password hash). The server no longer reads that file;
-it logs a warning at startup if it exists while `data/user.json` doesn't. Move the users once, with the server stopped:
-
-```bash
-go build -o migrate-users ./cmd/migrate-users   # build with the same auth.json as the server
-./migrate-users                                 # next to env.ini, or: ./migrate-users -base-dir /path/to/server
-```
-
-- Writes `data/user.json` only when it is empty or missing, then re-reads it and compares counts. Nothing is written if any user has a problem (duplicate ID, same ID as admin, unknown hash format).
-- Internal user ids are kept, so personal pages and team memberships stay linked. Passwords keep working: the old PBKDF2 hash is
-  copied and replaced with bcrypt the first time each user logs in.
-- `data/users.json` and all other data files are left untouched. It still contains plaintext usernames; delete it yourself once you've confirmed everyone can log in.
-
 ## Data storage
 
 `[STORAGE] MODE` = `file` (default; `db` is not implemented yet and stops the server). `[STORAGE] DATADIR` (default `./data`,
