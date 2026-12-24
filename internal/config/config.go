@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/go-ini/ini"
@@ -20,6 +21,13 @@ const (
 	StorageFile = "file"
 	StorageDB   = "db"
 )
+
+// DefaultCookieName 은 [AUTH] COOKIE_NAME 이 없을 때 쓰는 세션 쿠키 이름.
+// 쿠키는 포트를 구분하지 않으므로 같은 호스트의 다른 프로젝트와 겹치지 않게 프로젝트 이름을 붙인다.
+const DefaultCookieName = "rotion-session"
+
+// cookieNamePattern 은 "<프로젝트명>-session" 형식(영문 소문자, 숫자, 하이픈)만 허용한다.
+var cookieNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*-session$`)
 
 type Configuration struct {
 	// 기준 폴더: env.ini, data/, build/, log/ 의 상대 경로 기준 (기본값: 실행 파일이 있는 폴더)
@@ -55,6 +63,7 @@ type Configuration struct {
 	// 인증
 	SessionHours int
 	CookieSecure bool
+	CookieName   string // 세션 쿠키 이름. 발급·조회·삭제 모두 이 값을 쓴다
 	Auth         *AuthConfig
 }
 
@@ -154,6 +163,11 @@ func initConfig(cfgFile *ini.File, baseDir string) (*Configuration, error) {
 		return nil, errors.New("[AUTH] SESSION_HOURS must be 1 or more")
 	}
 	config.CookieSecure = cfgFile.Section("AUTH").Key("COOKIE_SECURE").MustBool(config.TLS > 0)
+	config.CookieName = cfgFile.Section("AUTH").Key("COOKIE_NAME").MustString(DefaultCookieName)
+	if !cookieNamePattern.MatchString(config.CookieName) {
+		return nil, fmt.Errorf("[AUTH] COOKIE_NAME %q must be '<project>-session' (lowercase letters, digits, hyphens), e.g. %s",
+			config.CookieName, DefaultCookieName)
+	}
 
 	config.LogDir = filepath.Join(baseDir, "log")
 	config.LogLevel = cfgFile.Section("LOG").Key("LEVEL").MustString("INFO")

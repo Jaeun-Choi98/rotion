@@ -44,7 +44,7 @@ func (c *Controller) RoutePath() {
 	c.Router.Use(middleware.NewCORSMiddleware(c.Config.Cors, true))
 
 	api := c.Router.Group(apiPrefix)
-	authRequired := middleware.SessionMiddleware(c.Sessions)
+	authRequired := middleware.SessionMiddleware(c.Sessions, c.Config.CookieName)
 
 	auth := api.Group("/auth")
 	auth.POST("/login", c.HandleLogin)
@@ -77,7 +77,7 @@ func (c *Controller) RoutePath() {
 	docs.POST("/:id/files", c.HandleUploadFile)
 
 	// 첨부 파일: 로그인 사용자는 워크스페이스 권한, 비로그인은 게시된 문서의 파일만
-	api.GET("/files/:id", middleware.OptionalSessionMiddleware(c.Sessions), c.HandleGetFile)
+	api.GET("/files/:id", middleware.OptionalSessionMiddleware(c.Sessions, c.Config.CookieName), c.HandleGetFile)
 
 	// 관리자 전용
 	admin := api.Group("/admin")

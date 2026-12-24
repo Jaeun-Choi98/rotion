@@ -64,7 +64,7 @@ func (c *Controller) HandleMe(ctx *gin.Context) {
 
 func (c *Controller) setCookie(ctx *gin.Context, value string, maxAge int) {
 	http.SetCookie(ctx.Writer, &http.Cookie{
-		Name:     middleware.SessionCookieName,
+		Name:     c.Config.CookieName,
 		Value:    value,
 		MaxAge:   maxAge,
 		Path:     "/",

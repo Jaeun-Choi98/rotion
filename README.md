@@ -74,12 +74,13 @@ printf '%s\n%s\n' 'admin' 'password' | go run ./cmd/authgen -name "관리자"
 - Team management: workspace menu (top of sidebar) → 팀 관리. Deleting a team permanently deletes all pages in its workspace.
 - User management: workspace menu → 사용자 관리. Add a user with name, ID and password (entered twice). The original ID is
   stored only as a hash, so it can't be shown afterwards. Deleting a user or resetting their password ends their sessions immediately.
+- Roles and permissions (AUTH.md §6): not used. Every logged-in user can use everything except user management.
 
 Login and sessions:
 - IDs are trimmed and lower-cased before hashing; passwords are used as typed (8 chars or more, 72 bytes or less — a Korean character is 3 bytes).
 - Any failure returns 401 "ID 또는 비밀번호가 올바르지 않습니다.". 5 failures in a row from one IP → 429 for 1 minute.
   The client IP is the TCP peer address (`X-Forwarded-For` is not trusted).
-- Sessions live in server memory (32-byte random token, cookie `session`: `HttpOnly`, `SameSite=Strict`, `Path=/`,
+- Sessions live in server memory (32-byte random token, cookie `[AUTH] COOKIE_NAME`, default `rotion-session`: `HttpOnly`, `SameSite=Strict`, `Path=/`,
   `Secure` when `[AUTH] COOKIE_SECURE`). They expire after `[AUTH] SESSION_HOURS` (default 8). Restarting the server logs everyone out.
 
 Development: run `go run . -base-dir .` (in `cmd/server`) and `cd web && npm run dev` at the same time. Vite (5173) proxies `/api` to 8080.
